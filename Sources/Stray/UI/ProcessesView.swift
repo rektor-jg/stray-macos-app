@@ -3,7 +3,7 @@ import SwiftUI
 struct ProcessesView: View {
     @ObservedObject var engine: Engine
     /// Potwierdzenie żyje w `RootView`, nad całym popoverem — patrz `ModalLayer`.
-    @Binding var killTarget: TrackedProcess?
+    @Binding var killTarget: KillSubject?
 
     @ViewBuilder
     var body: some View {
@@ -30,7 +30,7 @@ struct ProcessesView: View {
                     ForEach(engine.groupedBySource) { group in
                         Section {
                             ForEach(group.findings) { finding in
-                                FindingRow(finding: finding, engine: engine)
+                                FindingRow(finding: finding, engine: engine) { killTarget = KillSubject(finding) }
                                 Divider()
                             }
                         } header: {
@@ -40,7 +40,7 @@ struct ProcessesView: View {
                     if !others.isEmpty {
                         Section {
                             ForEach(others) { process in
-                                TrackedRow(process: process) { killTarget = process }
+                                TrackedRow(process: process) { killTarget = KillSubject(process) }
                                 Divider()
                             }
                         } header: {
@@ -187,6 +187,9 @@ struct SourceHeader: View {
 struct FindingRow: View {
     let finding: Finding
     @ObservedObject var engine: Engine
+    /// Otwiera pytanie, nie wysyła sygnału — patrz `KillConfirmCard`.
+    /// Ostatnie w kolejności, żeby dało się je podać jako domknięcie na końcu wywołania.
+    let requestKill: () -> Void
     @State private var expanded = false
     @State private var copied = false
 
@@ -242,7 +245,8 @@ struct FindingRow: View {
                     engine.copyReport(finding); copied = true
                 }
                 .disabled(copied)
-                Button(L("proc.kill")) { engine.kill(finding) }
+                // Wielokropek mówi, że kliknięcie otwiera pytanie, a nie ubija.
+                Button(L("proc.kill.ask")) { requestKill() }
                     .disabled(!advice.actionable && advice.short == L("advice.protected"))
                 Button(expanded ? L("proc.less") : L("proc.more")) { expanded.toggle() }
                 Spacer()

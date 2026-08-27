@@ -115,8 +115,12 @@ final class UpdateChecker: ObservableObject {
                 lastError = L("update.error"); return
             }
             let release = try JSONDecoder().decode(Release.self, from: data)
-            guard let url = URL(string: release.html_url) else { lastError = nil; return }
-            let latest = release.tag_name
+            // Odpowiedź serwera jest DANYMI, nie instrukcją — obie wartości przechodzą
+            // przez bramkę, zanim cokolwiek z nich trafi do interfejsu.
+            guard let url = Self.releaseURL(release.html_url),
+                  let latest = Self.sanitizedTag(release.tag_name) else {
+                available = nil; lastError = nil; return
+            }
             available = Self.isNewer(latest, than: Self.currentVersion)
                 ? Available(version: Self.normalize(latest), url: url)
                 : nil
@@ -131,6 +135,48 @@ final class UpdateChecker: ObservableObject {
     private struct Release: Decodable {
         let tag_name: String
         let html_url: String
+    }
+
+    /// Adres z odpowiedzi serwera — JEDYNE dane z sieci, które w tym programie
+    /// docierają do `NSWorkspace.open` (przez `Link` w stopce, `RootView`).
+    ///
+    /// `URL(string:)` nie jest walidacją. Przepuszcza `file:///Applications/…`,
+    /// `vscode://…` i każdy inny schemat zarejestrowany przez dowolną zainstalowaną
+    /// aplikację — czyli kliknięcie plakietki „dostępna nowa wersja" mogło uruchomić
+    /// program zamiast otworzyć stronę. Bez tej bramki zdanie z nagłówka tego pliku
+    /// („najwyżej otwiera przeglądarkę") było deklaracją, a nie faktem.
+    ///
+    /// Próg wejścia jest tu NIŻSZY niż podmiana samego wydania: DMG jest podpisany
+    /// Developer ID, notaryzowany i przypięty przez `sha256` w formule Homebrew.
+    /// `html_url` nie ma żadnej z tych trzech ochron — wystarczy proxy przechwytujące
+    /// TLS z zaufanym rootem albo przejęte konto GitHub.
+    ///
+    /// Porównanie idzie PO ETYKIETACH, nie po sufiksie napisu. `hasSuffix(".github.com")`
+    /// przepuszczało host `.github.com` — z pustą etykietą na początku. Schemat i host
+    /// są w URL-ach nierozróżnialne co do wielkości liter (RFC 3986), więc porównanie
+    /// wrażliwe na wielkość odrzucało `HTTPS://GitHub.com` — czyli adres poprawny.
+    /// Ten kierunek pomyłki nie jest groźny, ale kosztuje po cichu całą funkcję:
+    /// plakietka nie pojawiłaby się nigdy i nikt by się nie dowiedział dlaczego.
+    nonisolated static func releaseURL(_ raw: String) -> URL? {
+        guard let url = URL(string: raw),
+              url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased() else { return nil }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count >= 2,
+              labels.allSatisfy({ !$0.isEmpty }),
+              labels.suffix(2).joined(separator: ".") == "github.com" else { return nil }
+        return url
+    }
+
+    /// Etykieta wersji też pochodzi z sieci i też ląduje w interfejsie.
+    /// Wersja ma kształt: cyfry, kropki, opcjonalne `v` i sufiks przedwydania.
+    /// Wszystko poza tym jest odrzucane, zamiast trafić do napisu w stopce.
+    nonisolated static func sanitizedTag(_ raw: String) -> String? {
+        guard (1...32).contains(raw.count) else { return nil }
+        let allowed = CharacterSet(charactersIn:
+            "0123456789.-+_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        guard raw.unicodeScalars.allSatisfy(allowed.contains) else { return nil }
+        return raw
     }
 
     nonisolated static func normalize(_ tag: String) -> String {

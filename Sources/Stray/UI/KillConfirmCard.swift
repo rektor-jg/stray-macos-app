@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// Potwierdzenie ubicia procesu z listy śledzonych.
+/// Potwierdzenie ubicia — dla OBU list.
 ///
-/// Na liście znalezisk przycisk „Ubij" działa od razu i to jest poprawne: obok stoi
-/// powód, dla którego ten proces nie ma prawa dłużej żyć. Lista śledzonych jest
-/// odwrotnością tamtej — wszystko na niej działa prawidłowo, a większość to sesje
-/// agentów, w których użytkownik właśnie pracuje. Dlatego tu potrzebne jest zdanie,
-/// nie przycisk.
+/// Do wersji 0.3.0 znaleziska ubijały się jednym kliknięciem, z uzasadnieniem, że obok
+/// stoi powód. Dla D1 to prawda. Nie obejmuje jednak sieroty Z NAWIĄZANYMI POŁĄCZENIAMI,
+/// którą `OrphanDetector` oznacza jako `.info` WŁAŚNIE dlatego, że coś z niej korzysta —
+/// czyli najgroźniejsze kliknięcie w programie było jedynym, które nie pytało o zdanie.
+///
+/// Co pokazać, wie `KillSubject`; ta karta tylko to układa.
 ///
 /// KARTA, nie `.sheet`. Arkusz odbiera panelowi `MenuBarExtra` klucz, przez co panel
 /// się zamyka i „Anuluj" wygląda jak wyjście z aplikacji. Pokazuje ją `ModalLayer`.
@@ -15,17 +16,11 @@ import SwiftUI
 /// zostaje zignorowane po trzecim razie; „to jest twoja żywa sesja claude na ttys003
 /// i przerwiesz pracę w toku" nie zostaje.
 struct KillConfirmCard: View {
-    let process: TrackedProcess
+    let subject: KillSubject
     @ObservedObject var engine: Engine
     let dismiss: () -> Void
 
-    /// Czy ubicie tego procesu przerywa pracę, którą ktoś właśnie wykonuje.
-    private var interrupts: Bool {
-        switch process.kind {
-        case .cliSession, .desktopApp: return true
-        case .helper, .descendant, .unattributed: return false
-        }
-    }
+    private var interrupts: Bool { subject.interrupts }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -33,8 +28,8 @@ struct KillConfirmCard: View {
                 Image(systemName: interrupts ? "exclamationmark.triangle.fill" : "xmark.octagon")
                     .font(.title3).foregroundStyle(interrupts ? .red : .orange)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(L("kill.confirm.title", process.title)).font(.headline)
-                    Text(L("kill.confirm.subject", process.pid, process.kind.label))
+                    Text(L("kill.confirm.title", subject.title)).font(.headline)
+                    Text(L("kill.confirm.subject", subject.pid, subject.kindLabel))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -42,9 +37,9 @@ struct KillConfirmCard: View {
             // Co naprawdę zniknie. `terminateTree` idzie od liści w górę, więc korzeń
             // to nie jest cała odpowiedź — a użytkownik widzi w wierszu tylko korzeń.
             VStack(alignment: .leading, spacing: 4) {
-                note("trash", process.descendants > 0
-                     ? L("kill.confirm.tree", process.descendants + 1, byteString(process.subtreeBytes))
-                     : L("kill.confirm.single", byteString(process.subtreeBytes)))
+                note("trash", subject.descendants > 0
+                     ? L("kill.confirm.tree", subject.descendants + 1, byteString(subject.subtreeBytes))
+                     : L("kill.confirm.single", byteString(subject.subtreeBytes)))
                 note("bolt.horizontal", L("kill.confirm.signals"))
                 note("checkmark.shield", L("kill.confirm.guard"))
             }
@@ -69,7 +64,7 @@ struct KillConfirmCard: View {
                     .keyboardShortcut(.defaultAction)
                 Spacer()
                 Button(role: .destructive) {
-                    engine.kill(process); dismiss()
+                    engine.kill(subject); dismiss()
                 } label: {
                     Text(L("kill.confirm.action"))
                 }
@@ -79,23 +74,7 @@ struct KillConfirmCard: View {
         .frame(width: 400)
     }
 
-    private var warning: String? {
-        switch process.kind {
-        case .cliSession:
-            return L("kill.warn.cli", process.source?.label ?? process.title)
-        case .desktopApp:
-            return L("kill.warn.desktop")
-        case .helper:
-            return L("kill.warn.helper")
-        case .descendant:
-            // Sesja-rodzic, która nadal żyje, po prostu uruchomi to ponownie —
-            // ubicie potomka bez zatrzymania źródła jest sprzątaniem pod dywan.
-            guard let source = process.source, source.alive else { return nil }
-            return L("kill.warn.respawn", source.label)
-        case .unattributed:
-            return L("kill.warn.unattributed")
-        }
-    }
+    private var warning: String? { subject.warning }
 
     private func note(_ symbol: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 5) {

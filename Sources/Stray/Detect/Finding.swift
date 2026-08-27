@@ -53,6 +53,19 @@ struct Finding: Sendable, Identifiable {
     let command: String
     let startedAt: Date
 
+    /// Ile procesów i ile pamięci naprawdę zniknie — `terminateTree` ubija CAŁE poddrzewo.
+    ///
+    /// `reclaimBytes` odpowiada na pytanie „ile odzyskam" i dla sieroty w użyciu wynosi zero.
+    /// Ekran potwierdzenia pyta o co innego: co przestanie istnieć. Te dwie liczby rozjeżdżają
+    /// się dokładnie w tym jednym przypadku i właśnie w nim rozjechać się MUSZĄ.
+    let descendants: Int
+    let subtreeBytes: UInt64
+
+    /// Czy ubicie przerywa pracę, którą ktoś w tej chwili wykonuje.
+    /// Ustawiane przez detektor, nie wnioskowane z wagi znaleziska — waga może
+    /// zmienić znaczenie przy następnej zmianie reguł, a to pytanie nie.
+    let interruptsWork: Bool
+
     /// Sesja agenta, która ten proces zostawiła — klucz do grupowania w UI.
     /// `nil`, gdy pochodzenia nie znamy. Ubicie sieroty nie sprawia, że sesja
     /// przestanie produkować kolejne; użytkownik musi widzieć, KTO śmieci.

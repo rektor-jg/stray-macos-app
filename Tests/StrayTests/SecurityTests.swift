@@ -49,8 +49,9 @@ final class SecurityTests: XCTestCase {
     func testIgnoreListNeverPersistsSecrets() {
         let key = "stray.ignoredCommands"
         let backup = UserDefaults.standard.stringArray(forKey: key)
-        defer { UserDefaults.standard.set(backup, forKey: key) }
+        defer { UserDefaults.standard.set(backup, forKey: key); IgnoreList.invalidate() }
         UserDefaults.standard.removeObject(forKey: key)
+        IgnoreList.invalidate()   // zapis z pominięciem add() nie unieważnia jej sam
 
         for command in leaky { IgnoreList.add(command) }
 
@@ -64,8 +65,9 @@ final class SecurityTests: XCTestCase {
     func testIgnoreStillMatchesAfterTokenRotation() {
         let key = "stray.ignoredCommands"
         let backup = UserDefaults.standard.stringArray(forKey: key)
-        defer { UserDefaults.standard.set(backup, forKey: key) }
+        defer { UserDefaults.standard.set(backup, forKey: key); IgnoreList.invalidate() }
         UserDefaults.standard.removeObject(forKey: key)
+        IgnoreList.invalidate()   // zapis z pominięciem add() nie unieważnia jej sam
 
         // Maskowanie sprowadza token do stałej, więc rotacja klucza nie gubi wyboru użytkownika.
         IgnoreList.add("node deploy.js --token=ghp_AAAAAAAAAAAAAAAAAAAA --env prod")
@@ -304,5 +306,299 @@ final class SecurityTests: XCTestCase {
         XCTAssertFalse(UpdateChecker.isNewer("0.2.0", than: "0.2.0"), "ta sama wersja to nie update")
         XCTAssertFalse(UpdateChecker.isNewer("0.1.0", than: "0.2.0"))
         XCTAssertTrue(UpdateChecker.isNewer("0.3.0-beta1", than: "0.2.0"))
+    }
+
+    // MARK: - przegląd z 27.08.2026
+
+    /// ZNALEZISKO: `html_url` z odpowiedzi GitHuba szło prosto do `URL(string:)`,
+    /// a stamtąd do `Link` w stopce — czyli do `NSWorkspace.open`. `URL(string:)`
+    /// nie jest walidacją: przepuszcza `file://` i każdy schemat zarejestrowany przez
+    /// dowolną zainstalowaną aplikację. Kliknięcie plakietki „dostępna nowa wersja"
+    /// mogło uruchomić program zamiast otworzyć stronę.
+    func testUpdateURLRejectsEverythingButGitHubOverHTTPS() {
+        for hostile in [
+            "file:///Applications/Calculator.app",
+            "file:///tmp/evil.sh",
+            "vscode://file/etc/passwd",
+            "javascript:alert(1)",
+            "http://github.com/x/y",                    // bez TLS
+            "https://github.com.evil.test/x/y",         // sufiks-doklejka
+            "https://evil.test/github.com/x/y",
+            "https://raw.githubusercontent.com/x/y",    // inny host GitHuba to nadal nie github.com
+            "",
+        ] {
+            XCTAssertNil(UpdateChecker.releaseURL(hostile),
+                         "adres z sieci musi zostać odrzucony: \(hostile)")
+        }
+    }
+
+    func testUpdateURLStillAcceptsRealReleasePages() throws {
+        let real = "https://github.com/rektor-jg/stray-macos-app/releases/tag/v0.4.0"
+        XCTAssertEqual(UpdateChecker.releaseURL(real)?.absoluteString, real)
+        for good in ["https://www.github.com/x/y", "https://a.b.github.com/x",
+                     "https://user@github.com/x/y",
+                     // Schemat i host są nierozróżnialne co do wielkości liter (RFC 3986).
+                     // Odrzucenie ich nie jest groźne, ale po cichu wyłącza całą funkcję.
+                     "HTTPS://github.com/x/y", "https://GitHub.com/x/y"] {
+            XCTAssertNotNil(UpdateChecker.releaseURL(good), "adres poprawny odrzucony: \(good)")
+        }
+    }
+
+    /// Sufiks napisu to nie to samo, co sufiks nazwy domenowej.
+    /// `hasSuffix(".github.com")` przepuszcza host `.github.com` — z pustą etykietą.
+    func testUpdateURLComparesDomainLabelsNotStringSuffix() {
+        for hostile in ["https://.github.com/x", "https://..github.com/x",
+                       "https://github.com./x", "https://evil.test/github.com",
+                       "https://notgithub.com/x", "https://xn--github-3va.com/x"] {
+            XCTAssertNil(UpdateChecker.releaseURL(hostile), "musi odrzucić: \(hostile)")
+        }
+    }
+
+    /// Etykieta wersji też przychodzi z sieci i też ląduje w interfejsie.
+    func testUpdateTagFromNetworkIsShapedLikeAVersion() {
+        for hostile in ["", String(repeating: "9", count: 33), "1.0/../..",
+                        "1.0 <script>", "v1.0\n\nDOSTĘPNA AKTUALIZACJA"] {
+            XCTAssertNil(UpdateChecker.sanitizedTag(hostile),
+                         "etykieta z sieci musi zostać odrzucona: \(hostile)")
+        }
+        for good in ["v0.4.0", "0.4.0", "0.4.0-beta1", "1.0.0-rc.2"] {
+            XCTAssertEqual(UpdateChecker.sanitizedTag(good), good)
+        }
+    }
+
+    /// ZNALEZISKO: polecenie kopiowane do schowka wstawiało ścieżkę bez cudzysłowów.
+    /// Bliźniaczy wiersz dla DerivedData cytował, ten dla katalogów agenta nie —
+    /// a `rm -rf /Users/Jan Kowalski/.claude/image-cache/*` kasuje `/Users/Jan`.
+    ///
+    /// Test nie ogląda napisu, tylko URUCHAMIA go w powłoce na prawdziwych katalogach:
+    /// tylko wykonanie dowodzi, że cytowanie działa.
+    func testSuggestedCommandDeletesOnlyItsOwnDirectory() throws {
+        let base = try makeSandbox()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let fm = FileManager.default
+
+        // Nazwa z każdym znakiem, który w powłoce coś znaczy.
+        let nasty = "\(base)/my dir 'with' $quote `and` backtick"
+        let bystander = "\(base)/Jan"                     // to, co zjadłby brak cudzysłowów
+        try fm.createDirectory(atPath: "\(nasty)/payload", withIntermediateDirectories: true)
+        try fm.createDirectory(atPath: bystander, withIntermediateDirectories: true)
+        try "nie ruszać".write(toFile: "\(bystander)/wazne.txt", atomically: true, encoding: .utf8)
+
+        let cmd = try XCTUnwrap(DiskScanner.suggestedCleanup(path: nasty, safe: true))
+        let sh = Process()
+        sh.executableURL = URL(fileURLWithPath: "/bin/sh")
+        sh.arguments = ["-c", cmd]
+        sh.standardError = FileHandle.nullDevice
+        try sh.run()
+        sh.waitUntilExit()
+
+        XCTAssertFalse(fm.fileExists(atPath: "\(nasty)/payload"),
+                       "polecenie ma posprzątać swój katalog")
+        XCTAssertTrue(fm.fileExists(atPath: "\(bystander)/wazne.txt"),
+                      "postronny katalog musi przeżyć — cytowanie jest tu jedyną ochroną")
+    }
+
+    /// ZNALEZISKO: obok przycisku, który kasuje TYLKO sesje nietknięte od doby,
+    /// leżało polecenie `rm -rf …/*` kasujące wszystko, łącznie z trwającymi.
+    /// Dwie sąsiadujące rzeczy w jednym wierszu robiły co innego, a groźniejsza
+    /// wyglądała na skrót do bezpiecznej.
+    func testNoOneLinerOfferedForScratchpadRoot() {
+        XCTAssertTrue(DiskActions.isScratchpadRoot(FileMeasure.scratchpadRoot))
+        XCTAssertNil(DiskScanner.suggestedCleanup(path: FileMeasure.scratchpadRoot, safe: true),
+                     "nie ma jednolinijkowca odtwarzającego regułę świeżości — więc nie ma żadnego")
+        XCTAssertNil(DiskScanner.suggestedCleanup(path: "/tmp/cokolwiek", safe: false),
+                     "pozycja niekasowalna nie dostaje polecenia kasującego")
+    }
+
+    /// ZNALEZISKO: `isStale` czytał mtime WYŁĄCZNIE katalogu wierzchniego, a na macOS
+    /// zapis w głąb nie podbija mtime katalogu nadrzędnego. Sesja pracująca
+    /// w podkatalogu swojego scratchpada była klasyfikowana jako porzucona
+    /// i kasowana spod działającej pracy. Wystarczyło `mkdir`, żeby ominąć
+    /// jedynego strażnika, jakiego ma ta ścieżka.
+    func testStaleCheckSeesWritesDeepInTheTree() throws {
+        let base = try makeSandbox()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let fm = FileManager.default
+
+        let session = "\(base)/sesja"
+        try fm.createDirectory(atPath: "\(session)/deep/deeper", withIntermediateDirectories: true)
+        try "aktywna praca".write(toFile: "\(session)/deep/deeper/plik.txt",
+                                  atomically: true, encoding: .utf8)
+        // Katalog wierzchni cofnięty o rok — dokładnie to, co robi system,
+        // gdy sesja pracuje wyłącznie w podkatalogu.
+        let longAgo = Date(timeIntervalSinceNow: -365 * 24 * 3600)
+        try fm.setAttributes([.modificationDate: longAgo], ofItemAtPath: session)
+
+        XCTAssertEqual(
+            (try fm.attributesOfItem(atPath: session)[.modificationDate] as? Date)?
+                .timeIntervalSince1970 ?? 0,
+            longAgo.timeIntervalSince1970, accuracy: 2.0,
+            "warunek testu: mtime katalogu wierzchniego MUSI być stary")
+        XCTAssertFalse(DiskActions.isStale(session),
+                       "świeży plik w głębi znaczy, że sesja żyje — katalog jest nietykalny")
+    }
+
+    /// Przy całej tej ostrożności katalog naprawdę porzucony NADAL ma być kasowany.
+    func testStaleCheckStillCatchesAbandonedSession() throws {
+        let base = try makeSandbox()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let fm = FileManager.default
+
+        let session = "\(base)/porzucona"
+        try fm.createDirectory(atPath: "\(session)/deep", withIntermediateDirectories: true)
+        try "stare".write(toFile: "\(session)/deep/plik.txt", atomically: true, encoding: .utf8)
+
+        let longAgo = Date(timeIntervalSinceNow: -365 * 24 * 3600)
+        for path in ["\(session)/deep/plik.txt", "\(session)/deep", session] {
+            try fm.setAttributes([.modificationDate: longAgo], ofItemAtPath: path)
+        }
+        XCTAssertTrue(DiskActions.isStale(session),
+                      "nic tu nie żyje od roku — to jest dokładnie to, co ma znikać")
+    }
+
+    /// ZNALEZISKO: kasowanie dzieci katalogu scratchpadów szło z pominięciem `validate`.
+    /// Dzieci nie istnieją w chwili skanu, więc przechodziły obok wszystkich czterech
+    /// barier — „cztery bariery" znaczyło co innego na każdej z dwóch ścieżek kasowania.
+    func testScratchpadChildrenGetTheSameBarriers() throws {
+        let base = try makeSandbox()
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let fm = FileManager.default
+
+        let real = "\(base)/prawdziwy"
+        try fm.createDirectory(atPath: real, withIntermediateDirectories: true)
+        XCTAssertTrue(DiskActions.childIsSafe(real), "zwykły katalog w piaskownicy przechodzi")
+
+        // Dowiązanie na zewnątrz piaskownicy — `/tmp` jest zapisywalny dla wszystkich,
+        // więc korzeń scratchpadów da się podstawić.
+        let link = "\(base)/dowiazanie"
+        try fm.createSymbolicLink(atPath: link, withDestinationPath: NSHomeDirectory())
+        XCTAssertFalse(DiskActions.childIsSafe(link), "dowiązania nie ruszamy — nigdy")
+
+        XCTAssertFalse(DiskActions.childIsSafe("/etc/passwd"), "poza piaskownicą = odrzucone")
+        XCTAssertFalse(DiskActions.childIsSafe("\(base)/nie-ma-mnie"), "nieistniejące = odrzucone")
+    }
+
+    /// Piaskownica testowa wewnątrz dozwolonego korzenia (`/private/tmp/claude-`),
+    /// żeby `childIsSafe` był sprawdzany tam, gdzie naprawdę pracuje — ale nigdy
+    /// w prawdziwym katalogu scratchpadów użytkownika.
+    private func makeSandbox() throws -> String {
+        let path = "/private/tmp/claude-\(getuid())-straytests-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+        return path
+    }
+
+    // MARK: - trzy zaległości z przeglądu
+
+    /// ZNALEZISKO: `subtree` budowało listę celów z WSZYSTKICH czytelnych procesów.
+    /// `Sampler` filtruje po UID od zawsze, ta ścieżka nie filtrowała wcale — a to ona
+    /// wysyła sygnały. `kill` zwróciłby EPERM, więc dziury nie było; był za to kod,
+    /// który celuje w cudze procesy i polega na tym, że jądro go powstrzyma.
+    func testKillTargetsOnlyOwnProcesses() {
+        // launchd (PID 1) należy do roota i jest korzeniem wszystkiego.
+        XCTAssertFalse(ProcessActions.isOwnProcess(1), "launchd nie jest nasz")
+
+        let targets = ProcessActions.subtree(of: 1)
+        XCTAssertFalse(targets.isEmpty, "z korzenia systemu musi być widać własne procesy")
+        XCTAssertFalse(targets.contains { $0.pid == 1 },
+                       "korzeń cudzego UID nie ma prawa być celem")
+        for target in targets {
+            XCTAssertTrue(ProcessActions.isOwnProcess(target.pid),
+                          "cel spoza własnego UID: PID \(target.pid)")
+        }
+    }
+
+    /// Kształt drzewa nadal budujemy z wszystkich procesów — inaczej własny wnuk
+    /// wiszący pod cudzym dzieckiem przestałby być osiągalny i przeżyłby ubicie.
+    func testSubtreeStillReachesOwnProcessesThroughForeignAncestors() {
+        let mine = ProcessActions.subtree(of: 1).map(\.pid)
+        XCTAssertTrue(mine.contains(getpid()),
+                      "własny proces musi być osiągalny z korzenia systemu mimo cudzych przodków")
+    }
+
+    /// Żaden sygnał nie wychodzi do cudzego procesu, także gdy `terminate`
+    /// wołane jest wprost, z pominięciem `subtree`.
+    func testTerminateRefusesForeignProcesses() {
+        XCTAssertFalse(ProcessActions.terminate(pid: 1, graceSeconds: 0.1),
+                       "launchd nie jest nasz — sygnał nie ma prawa wyjść")
+        // Nie przez `isAlive`: `kill(pid, 0)` zwraca dla cudzego procesu EPERM, nie ESRCH,
+        // więc `isAlive` odpowiada „nie żyje" o żywym launchd. To wystarcza tam, gdzie
+        // jest używane (wyłącznie własne PID-y sesji), ale nie nadaje się na dowód tutaj.
+        XCTAssertTrue(ProcScanner.listPIDs().contains(1), "i faktycznie nie wyszedł")
+    }
+
+    /// ZNALEZISKO: znaleziska ubijały się jednym kliknięciem, bez potwierdzenia.
+    /// Dla D1 było to uzasadnione, ale nie dla sieroty W UŻYCIU — którą `OrphanDetector`
+    /// oznacza jako `.info` WŁAŚNIE dlatego, że ktoś z niej korzysta.
+    ///
+    /// Test strukturalny: jedynym miejscem w programie, które woła `engine.kill`,
+    /// ma być ekran potwierdzenia. Reguła dotyczy kształtu kodu, nie jednej funkcji,
+    /// więc sprawdzana jest na kodzie — tak samo jak brak własnych gniazd w binarce.
+    func testOnlyTheConfirmationCardCanSendAKill() throws {
+        let fm = FileManager.default
+        let root = "Sources/Stray"
+        try XCTSkipUnless(fm.fileExists(atPath: root), "brak źródeł obok testu")
+        var callers: [String] = []
+        for case let file as String in fm.enumerator(atPath: root)!
+        where file.hasSuffix(".swift") {
+            let text = try String(contentsOfFile: "\(root)/\(file)", encoding: .utf8)
+            if text.contains("engine.kill(") { callers.append((file as NSString).lastPathComponent) }
+        }
+        XCTAssertEqual(callers.sorted(), ["KillConfirmCard.swift"],
+                       "ubicie wolno wywołać wyłącznie z ekranu potwierdzenia, a woła: \(callers)")
+    }
+
+    /// Ekran potwierdzenia musi powiedzieć prawdę o sierocie w użyciu: `reclaimBytes`
+    /// wynosi dla niej zero (nie obiecujemy odzysku), ale pamięć znika naprawdę.
+    func testKillSubjectTellsTheTruthAboutProcessesInUse() {
+        let inUse = finding(detector: .orphan, severity: .info,
+                            reclaimBytes: 0, subtreeBytes: 512 * 1_048_576,
+                            interruptsWork: true)
+        let subject = KillSubject(inUse)
+        XCTAssertTrue(subject.interrupts, "sierota w użyciu przerywa czyjąś pracę")
+        XCTAssertEqual(subject.subtreeBytes, 512 * 1_048_576,
+                       "karta pyta ile ZNIKNIE, nie ile odzyskamy — zero byłoby nieprawdą")
+        XCTAssertEqual(subject.warning, L("kill.warn.inuse"))
+
+        let spinner = finding(detector: .spinner, severity: .critical,
+                              reclaimBytes: 100, subtreeBytes: 100, interruptsWork: false)
+        XCTAssertFalse(KillSubject(spinner).interrupts,
+                       "pętla bez postępu nie służy nikomu")
+        XCTAssertNil(KillSubject(spinner).warning,
+                     "bez żywego źródła i bez użycia nie ma o czym ostrzegać")
+    }
+
+    private func finding(detector: DetectorID, severity: Severity,
+                         reclaimBytes: UInt64, subtreeBytes: UInt64,
+                         interruptsWork: Bool) -> Finding {
+        Finding(detector: detector, severity: severity, pid: 424242, title: "next dev :3111",
+                summary: "", detail: [], attribution: nil, reclaimBytes: reclaimBytes,
+                command: "next dev", startedAt: Date(), descendants: 2,
+                subtreeBytes: subtreeBytes, interruptsWork: interruptsWork, source: nil)
+    }
+
+    /// ZNALEZISKO (wydajność): `contains` czytał UserDefaults i maskował komendę
+    /// przy KAŻDYM znalezisku w KAŻDYM takcie. Pamięć podręczna nie może się przy tym
+    /// rozjechać z dyskiem — inaczej „ignoruj" przestanie działać po restarcie.
+    func testIgnoreListCacheStaysConsistentWithDisk() {
+        let key = "stray.ignoredCommands"
+        let backup = UserDefaults.standard.stringArray(forKey: key)
+        defer { UserDefaults.standard.set(backup, forKey: key); IgnoreList.invalidate() }
+        UserDefaults.standard.removeObject(forKey: key)
+        IgnoreList.invalidate()
+
+        IgnoreList.add("node server.js --port 3000")
+        XCTAssertTrue(IgnoreList.contains("node server.js --port 3000"),
+                      "świeżo dodany wpis musi być widoczny natychmiast")
+
+        // To, co w pamięci, musi być tym, co na dysku — inaczej wybór ginie po restarcie.
+        let onDisk = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        XCTAssertEqual(IgnoreList.all(), onDisk)
+
+        IgnoreList.add("python train.py")
+        XCTAssertEqual(IgnoreList.all(),
+                       Set(UserDefaults.standard.stringArray(forKey: key) ?? []),
+                       "drugi zapis też musi trzymać pamięć i dysk razem")
+        XCTAssertTrue(IgnoreList.contains("node server.js --port 3000"),
+                      "dopisanie drugiego wpisu nie może zgubić pierwszego")
     }
 }

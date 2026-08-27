@@ -117,6 +117,7 @@
 "kill.warn.helper" = "Helper process — the app that owns it may restart it or misbehave without it.";
 "kill.warn.respawn" = "The session that started it (%@) is still running and may start it again.";
 "kill.warn.unattributed" = "Stray never saw who started this. Its origin is unknown.";
+"kill.warn.inuse" = "Something is using this right now — it has open connections. Killing it cuts them.";
 
 /* --- dysk --- */
 "disk.category.agentData" = "Agent data";

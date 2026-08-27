@@ -63,7 +63,7 @@ struct RootView: View {
     @ObservedObject private var localizer = Localizer.shared
     @ObservedObject private var updates = UpdateChecker.shared
     @State private var tab: Tab = .overview
-    @State private var killTarget: TrackedProcess?
+    @State private var killTarget: KillSubject?
     @State private var pendingDeletion: [DiskItem]?
 
     var body: some View {
@@ -71,9 +71,9 @@ struct RootView: View {
             popover
             // Potwierdzenia leżą TU, nad całym popoverem, a nie w zakładce —
             // inaczej da się przełączyć kartę z otwartym pytaniem i zostawić je wiszące.
-            if let process = killTarget {
+            if let subject = killTarget {
                 ModalLayer(dismiss: { killTarget = nil }) {
-                    KillConfirmCard(process: process, engine: engine) { killTarget = nil }
+                    KillConfirmCard(subject: subject, engine: engine) { killTarget = nil }
                 }
             } else if let items = pendingDeletion {
                 ModalLayer(dismiss: { pendingDeletion = nil }) {
@@ -102,7 +102,7 @@ struct RootView: View {
 
             Group {
                 switch tab {
-                case .overview:  OverviewView(engine: engine)
+                case .overview:  OverviewView(engine: engine, killTarget: $killTarget)
                 case .processes: ProcessesView(engine: engine, killTarget: $killTarget)
                 case .disk:      DiskView(engine: engine, pendingDeletion: $pendingDeletion)
                 }

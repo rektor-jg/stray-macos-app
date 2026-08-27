@@ -79,6 +79,9 @@ struct SpinnerDetector: Detector {
             reclaimBytes: w.subtreeRSS,
             command: w.meta.command,
             startedAt: w.meta.startedAt,
+            descendants: w.descendants.count,
+            subtreeBytes: w.subtreeRSS,
+            interruptsWork: false,          // pętla bez postępu nie służy nikomu
             source: Titles.source(for: w.meta)
         )
     }
@@ -164,6 +167,9 @@ struct OrphanDetector: Detector {
             reclaimBytes: inUse ? 0 : w.subtreeRSS,
             command: w.meta.command,
             startedAt: w.meta.startedAt,
+            descendants: w.descendants.count,
+            subtreeBytes: w.subtreeRSS,
+            interruptsWork: inUse,          // to JEDYNE miejsce, gdzie to bywa prawdą
             source: Titles.source(for: w.meta)
         )
     }
@@ -194,6 +200,9 @@ struct LeakDetector: Detector {
             reclaimBytes: 0,
             command: w.meta.command,
             startedAt: w.meta.startedAt,
+            descendants: w.descendants.count,
+            subtreeBytes: w.subtreeRSS,
+            interruptsWork: false,
             source: Titles.source(for: w.meta)
         )
     }

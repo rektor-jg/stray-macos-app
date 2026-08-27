@@ -147,6 +147,7 @@ enum DiskActions {
         var freed: UInt64 = 0
         for child in (try? fm.contentsOfDirectory(atPath: root)) ?? [] {
             let path = "\(root)/\(child)"
+            guard childIsSafe(path) else { continue }
             guard isStale(path) else { continue }   // aktywna sesja zostaje nietknięta
             let size = (FileMeasure.size(path) ?? 0)
             do {
@@ -157,22 +158,87 @@ enum DiskActions {
         return freed
     }
 
+    /// Czy katalog jest porzucony — liczone z NAJŚWIEŻSZEGO mtime w całym poddrzewie.
+    ///
+    /// Sam mtime katalogu wierzchniego nie wystarcza i nie jest to subtelność:
+    /// na macOS zapis w głąb (`sesja/podkatalog/plik`) NIE podbija mtime katalogu
+    /// nadrzędnego. Zmierzone — katalog z plikiem zapisanym przed sekundą potrafi
+    /// nadal mieć mtime sprzed roku:
+    ///
+    ///     2025-01-01 00:00:00  sesja
+    ///     2026-08-27 13:19:26  sesja/deep/deeper/plik.txt
+    ///
+    /// Sesja pracująca w podkatalogu swojego scratchpada była przez to klasyfikowana
+    /// jako porzucona i kasowana spod działającej pracy — czyli dokładnie ten skutek,
+    /// przed którym `staleAfter` miał bronić. Wystarczyło `mkdir`, żeby go ominąć.
+    ///
+    /// Obchód przerywa się na PIERWSZYM świeżym wpisie, więc dla żywej sesji jest tani;
+    /// pełne przejście płacimy tylko za katalog, który i tak zaraz zniknie.
     static func isStale(_ path: String, now: Date = Date()) -> Bool {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
-              let modified = attrs[.modificationDate] as? Date else { return false }
-        return now.timeIntervalSince(modified) > staleAfter
+        let cutoff = now.addingTimeInterval(-staleAfter)
+        // Brak odczytu = brak zgody na kasowanie. Domyślna odpowiedź jest zachowawcza.
+        guard let own = modificationDate(path), own < cutoff else { return false }
+
+        let fm = FileManager.default
+        guard let walker = fm.enumerator(at: URL(fileURLWithPath: path),
+                                         includingPropertiesForKeys: [.contentModificationDateKey],
+                                         options: []) else { return true }
+        for case let url as URL in walker {
+            guard let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+                .contentModificationDate else { continue }
+            if modified >= cutoff { return false }
+        }
+        return true
+    }
+
+    /// `attributesOfItem` nie podąża za dowiązaniem, więc dla linku dostajemy jego
+    /// własny mtime — a nie mtime celu, który może leżeć zupełnie gdzie indziej.
+    private static func modificationDate(_ path: String) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
     }
 
     /// Ile z danej pozycji da się realnie usunąć — dla scratchpadów to tylko część.
+    ///
+    /// Filtry MUSZĄ być te same, co w `removeStaleChildren`. Gdyby się rozjechały,
+    /// program obiecywałby na przycisku liczbę, której nie jest w stanie dowieźć.
     static func deletableBytes(_ item: DiskItem) -> UInt64 {
         guard isScratchpadRoot(item.path) else { return item.bytes }
         let fm = FileManager.default
         return ((try? fm.contentsOfDirectory(atPath: item.path)) ?? [])
             .map { "\(item.path)/\($0)" }
-            .filter { isStale($0) }
+            .filter { childIsSafe($0) && isStale($0) }
             .reduce(UInt64(0)) { $0 + (FileMeasure.size($1) ?? 0) }
     }
 
     // MARK: - pomocnicze
 
+    /// Bariery 2 i 3 dla POJEDYNCZEGO dziecka katalogu scratchpadów.
+    ///
+    /// `validate` dotyczy pozycji z raportu. Dzieci nie istnieją w chwili skanu —
+    /// powstają dopiero tutaj, tuż przed usunięciem — więc przechodziły obok
+    /// wszystkich czterech barier. „Cztery bariery" znaczyło co innego na każdej
+    /// z dwóch ścieżek kasowania, a to jest różnica, której nikt by nie zauważył:
+    /// obie wyglądają tak samo z zewnątrz.
+    ///
+    /// Katalog `/tmp` jest zapisywalny dla wszystkich (sticky bit), więc korzeń
+    /// scratchpadów da się podstawić, zanim powstanie ten prawdziwy.
+    static func childIsSafe(_ path: String) -> Bool {
+        let normalized = normalize(path)
+        guard allowedRoots.contains(where: { normalized.hasPrefix($0) }) else { return false }
+        guard let type = (try? FileManager.default.attributesOfItem(atPath: normalized))?[.type]
+                as? FileAttributeType else { return false }
+        return type != .typeSymbolicLink
+    }
+
+    /// Ścieżka wstawiona do polecenia powłoki — do SKOPIOWANIA przez człowieka,
+    /// nigdy do wykonania przez program.
+    ///
+    /// Bliźniaczy wiersz dla DerivedData cytował, ten dla katalogów agenta nie —
+    /// a niecytowane `rm -rf /Users/Jan Kowalski/.claude/image-cache/*` kasuje
+    /// `/Users/Jan`. Apostrof pojedynczy wyłącza w powłoce WSZYSTKO: spacje, `$`,
+    /// odwrotny apostrof, ukośnik. Jedyne, czego nie da się w nim zapisać, to on sam,
+    /// stąd klasyczne domknij-ucieknij-otwórz.
+    static func shellQuoted(_ path: String) -> String {
+        "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
 }

@@ -39,7 +39,7 @@ enum DiskScanner {
                 path: path, displayName: name, bytes: bytes,
                 category: .agentData, confidenceRaw: Confidence.measured.rawValue,
                 safeToDelete: safe, note: note,
-                suggestedCommand: safe ? "rm -rf \(path)/*" : nil))
+                suggestedCommand: suggestedCleanup(path: path, safe: safe)))
         }
 
         // 2. DerivedData — po katalogu na projekt, z weryfikacją, czy projekt jeszcze istnieje.
@@ -83,6 +83,20 @@ enum DiskScanner {
         return report
     }
 
+    /// Polecenie „do skopiowania" obok pozycji — TYLKO wtedy, gdy da się je zapisać
+    /// uczciwie w jednej linii.
+    ///
+    /// Dla katalogu scratchpadów nie da się. Przycisk w interfejsie kasuje wyłącznie
+    /// sesje nietknięte od doby (`DiskActions.staleAfter`, liczone z całego poddrzewa);
+    /// `rm -rf …/*` obok niego kasowało WSZYSTKO, łącznie z sesjami trwającymi.
+    /// Dwa sąsiadujące elementy jednego wiersza robiły dwie różne rzeczy, a groźniejsza
+    /// z nich wyglądała na skrót do tej bezpiecznej. Nie ma jednolinijkowca, który
+    /// odtwarza tę regułę, więc zamiast przybliżenia nie ma tu nic.
+    static func suggestedCleanup(path: String, safe: Bool) -> String? {
+        guard safe, !DiskActions.isScratchpadRoot(path) else { return nil }
+        return "rm -rf \(DiskActions.shellQuoted(path))/*"
+    }
+
     // MARK: - DerivedData
 
     private static func scanDerivedData(home: String) -> [DiskItem] {
@@ -121,7 +135,7 @@ enum DiskScanner {
                     note: fromAgent
                         ? L("disk.note.deadagent", shorten(workspace ?? "", home))
                         : L("disk.note.dead", shorten(workspace ?? "", home)),
-                    suggestedCommand: "rm -rf \"\(dir)\""))
+                    suggestedCommand: "rm -rf \(DiskActions.shellQuoted(dir))"))
             } else if fromAgent {
                 items.append(DiskItem(
                     path: dir, displayName: entry.split(separator: "-").first.map(String.init) ?? entry,

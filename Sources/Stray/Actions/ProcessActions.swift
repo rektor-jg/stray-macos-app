@@ -51,11 +51,22 @@ enum ProcessActions {
     static func subtree(of root: Int32) -> [Target] {
         var children: [Int32: [Int32]] = [:]
         var startedAt: [Int32: Date] = [:]
+        let ownUID = getuid()
         for pid in ProcScanner.listPIDs() {
-            guard let (metrics, _, _, _, started) = ProcScanner.sample(pid, at: Date())
+            guard let (metrics, uid, _, _, started) = ProcScanner.sample(pid, at: Date())
             else { continue }
+            // Kształt drzewa budujemy z WSZYSTKICH widocznych procesów. Odsianie cudzych
+            // już tutaj urwałoby gałąź: własny wnuk wiszący pod cudzym dzieckiem
+            // przestałby być osiągalny z korzenia i przeżyłby ubicie poddrzewa.
             children[metrics.ppid, default: []].append(pid)
-            startedAt[pid] = started
+            // CELEM może być wyłącznie proces własnego UID. Czas startu jest jedynym,
+            // co czyni PID adresem, więc jego brak wypisuje proces z listy celów —
+            // ten sam mechanizm, który odsiewa procesy nieczytelne.
+            //
+            // `kill` i tak zwróciłby EPERM, więc to nie jest łatanie dziury:
+            // to zawężenie tego, w co ten kod w ogóle CELUJE. `Sampler` filtruje
+            // po UID od zawsze; tutaj tego filtra po prostu nie było.
+            if uid == ownUID { startedAt[pid] = started }
         }
         var order: [Int32] = [root]
         var frontier = children[root] ?? []
@@ -80,6 +91,10 @@ enum ProcessActions {
     @discardableResult
     static func terminate(pid: Int32, expectedStart: Date? = nil,
                           graceSeconds: TimeInterval = 5.0) -> Bool {
+        // Ostatnia bramka przed sygnałem — i jedyna, przez którą przechodzi KAŻDY sygnał
+        // w tym programie. `subtree` odsiewa cudze procesy z listy celów, ale `terminate`
+        // bywa wołane też wprost, więc gwarancja musi stać tutaj, a nie piętro wyżej.
+        guard isOwnProcess(pid) else { return false }
         if let expectedStart, !startMatches(pid: pid, expected: expectedStart) { return false }
         guard kill(pid, SIGTERM) == 0 else { return false }
         let deadline = Date().addingTimeInterval(graceSeconds)
@@ -93,6 +108,13 @@ enum ProcessActions {
     }
 
     static func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
+
+    /// Czy ten proces należy do nas. `nil` z `sample` (proces cudzy albo nieczytelny)
+    /// znaczy „nie" — brak odpowiedzi nigdy nie jest zgodą.
+    static func isOwnProcess(_ pid: Int32) -> Bool {
+        guard let sampled = ProcScanner.sample(pid, at: Date()) else { return false }
+        return sampled.1 == getuid()
+    }
 
     /// Diagnoza on-demand: /usr/bin/sample nie wymaga uprawnień dla własnego UID.
     /// To jest wyróżnik produktu — przeskok z "coś zżera CPU" na "utknęło w silniku regexa".

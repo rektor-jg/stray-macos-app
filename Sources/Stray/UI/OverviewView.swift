@@ -7,6 +7,8 @@ import SwiftUI
 /// bez wyraźnej etykiety przy każdej pozycji.
 struct OverviewView: View {
     @ObservedObject var engine: Engine
+    /// Potwierdzenie żyje w `RootView`, nad całym popoverem — patrz `ModalLayer`.
+    @Binding var killTarget: KillSubject?
 
     var body: some View {
         ScrollView {
@@ -100,7 +102,7 @@ struct OverviewView: View {
                         Text(advice.text).font(.caption2).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 4)
-                    Button(L("advice.kill")) { engine.kill(finding) }
+                    Button(L("proc.kill.ask")) { killTarget = KillSubject(finding) }
                         .controlSize(.small).buttonStyle(.bordered)
                 }
                 .padding(8)

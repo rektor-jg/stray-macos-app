@@ -117,6 +117,7 @@
 "kill.warn.helper" = "Proces pomocniczy — aplikacja, do której należy, może go wznowić albo zacząć działać wadliwie bez niego.";
 "kill.warn.respawn" = "Sesja, która go uruchomiła (%@), nadal działa i może uruchomić go ponownie.";
 "kill.warn.unattributed" = "Stray nie widział, kto to uruchomił. Pochodzenie nieznane.";
+"kill.warn.inuse" = "Coś z tego w tej chwili korzysta — ma nawiązane połączenia. Ubicie je zerwie.";
 
 /* --- dysk --- */
 "disk.category.agentData" = "Dane agentów";

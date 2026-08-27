@@ -140,32 +140,18 @@ final class Engine: ObservableObject {
 
     // MARK: - akcje z UI
 
-    func kill(_ finding: Finding) {
-        let pid = finding.pid
-        let reclaimed = finding.reclaimBytes
-        let started = finding.startedAt
-        actions.async { [weak self] in
-            let killed = ProcessActions.terminateTree(pid: pid, expectedStart: started)
-            guard let self, killed > 0 else { return }
-            self.queue.async { self.ledger.recordKill(reclaimed: reclaimed) }
-            Task { @MainActor in
-                self.policy.forget(pid: pid)
-                self.findings.removeAll { $0.pid == pid }
-            }
-        }
-    }
-
-    /// Ubicie procesu z listy śledzonych — ta sama ścieżka co dla znalezisk,
-    /// ze strażnikiem recyklingu PID-u i ubiciem całego poddrzewa.
+    /// Ubicie — JEDNA ścieżka dla obu list.
     ///
-    /// Różnica jest wyłącznie w tym, KTO tu trafia: na liście śledzonych stoją procesy,
-    /// z którymi wszystko jest w porządku, więc UI nie wolno tego wywołać bez ekranu
-    /// potwierdzenia. Advisor nadal nigdy nie DORADZA ubicia agenta — użytkownik może
-    /// to zrobić świadomie, ale musi najpierw przeczytać, co zniknie.
-    func kill(_ process: TrackedProcess) {
-        let pid = process.pid
-        let reclaimed = process.subtreeBytes
-        let started = process.startedAt
+    /// Wcześniej były dwie, identyczne co do treści, różniące się tylko tym, skąd brały
+    /// bajty. Dwie kopie tego samego znaczyły dwa miejsca do poprawienia i jedno,
+    /// o którym się zapomni.
+    ///
+    /// Wołane WYŁĄCZNIE z `KillConfirmCard`. Nie ma w programie drugiej drogi
+    /// do wysłania sygnału i nie powinno być: każdy przycisk „Ubij" otwiera pytanie.
+    func kill(_ subject: KillSubject) {
+        let pid = subject.pid
+        let reclaimed = subject.subtreeBytes
+        let started = subject.startedAt
         actions.async { [weak self] in
             let killed = ProcessActions.terminateTree(pid: pid, expectedStart: started)
             guard let self, killed > 0 else { return }
