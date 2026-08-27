@@ -145,7 +145,7 @@ enum ProcessActions {
             ("read",             "czeka na I/O"),
             ("json",             "parsowanie JSON — możliwe ogromne wejście"),
         ]
-        for s in signatures where stack.contains(s.needle) { return s.meaning }
+        for s in signatures where stack.containsLiteral(s.needle) { return s.meaning }
         return nil
     }
 
@@ -205,10 +205,10 @@ enum SecretMasker {
 
     /// Skanowanie znak po znaku — złożoność liniowa, zero backtrackingu.
     private static func maskAfter(_ prefix: String, in text: String) -> String {
-        guard text.contains(prefix) else { return text }
+        guard text.containsLiteral(prefix) else { return text }
         var result = ""
         var rest = Substring(text)
-        while let range = rest.range(of: prefix) {
+        while let range = rest.range(of: prefix, options: .literal) {
             result += rest[rest.startIndex..<range.upperBound]
             var idx = range.upperBound
             var consumed = 0

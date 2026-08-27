@@ -126,7 +126,23 @@ final class Sampler {
         // Mapa dzieci budowana RAZ. Poprzednia wersja wołała childMap() wewnątrz pętli,
         // czyli przebudowywała ją dla każdego kandydata osobno — koszt własny skoczył
         // z 4,0 do 7,1 ms na próbkę.
-        let kids = childMap()
+        // Mapa dzieci i RSS — JEDEN przebieg po historii na takt.
+        //
+        // Były dwa: `childMap()` dla sondowania gniazd i drugi, niemal identyczny,
+        // dla metryk poddrzewa. Do tego `childMap` czytał ostatnią próbkę przez
+        // `ring.values.last`, czyli kopiował CAŁY 120-elementowy bufor plus alokował
+        // tablicę, żeby wziąć z niej jeden element — dla każdego z ~500 procesów,
+        // w każdym takcie. Ten sam błąd naprawiono już raz w innym miejscu; tutaj
+        // został, bo drugie wywołanie wyglądało jak niewinny pomocnik.
+        var children: [Int32: [Int32]] = [:]
+        var rssByPID: [Int32: UInt64] = [:]
+        for (pid, ring) in history {
+            guard let last = ring.last else { continue }
+            children[last.ppid, default: []].append(pid)
+            rssByPID[pid] = last.rss
+        }
+
+        let kids = children
         for (pid, meta) in metas {
             let isOrphanDevTool = history[pid]?.last?.ppid == 1 && meta.isOrphanableDevTool
             guard isOrphanDevTool else { sockets.removeValue(forKey: pid); continue }
@@ -140,16 +156,6 @@ final class Sampler {
             sockets[pid]?.append(SocketSample(at: now,
                                               ports: Array(Set(sub.listeningPorts)).sorted(),
                                               established: sub.established))
-        }
-
-        // Mapa dzieci z bieżącej próbki — potrzebna, bo metryki poddrzewa
-        // trzeba liczyć na aktualnym kształcie drzewa, nie na zapamiętanym.
-        var children: [Int32: [Int32]] = [:]
-        var rssByPID: [Int32: UInt64] = [:]
-        for (pid, ring) in history {
-            guard let last = ring.last else { continue }
-            children[last.ppid, default: []].append(pid)
-            rssByPID[pid] = last.rss
         }
 
         return metas.compactMap { pid, meta in
@@ -210,15 +216,6 @@ final class Sampler {
         guard elapsed > 0, metrics.cpuNanos >= lastSelfCPU else { return }
         let cpuSeconds = Double(metrics.cpuNanos - lastSelfCPU) / 1_000_000_000
         selfCPUSamples.append(cpuSeconds / elapsed * 100)
-    }
-
-    private func childMap() -> [Int32: [Int32]] {
-        var children: [Int32: [Int32]] = [:]
-        for (pid, ring) in history {
-            guard let last = ring.values.last else { continue }
-            children[last.ppid, default: []].append(pid)
-        }
-        return children
     }
 
     /// Wszyscy potomkowie, wszerz. Limit głębokości chroni przed cyklem

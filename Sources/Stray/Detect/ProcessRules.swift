@@ -29,7 +29,7 @@ enum ProcessRules {
 
     static func isLongRunningBuild(_ command: String) -> Bool {
         let c = command.lowercased()
-        return buildTools.contains { c.contains($0) }
+        return buildTools.contains { c.containsLiteral($0) }
     }
 
     static func isDevTool(_ command: String) -> Bool {
@@ -49,10 +49,10 @@ enum ProcessRules {
     /// KAŻDA aplikacja GUI ma PPID 1, bo uruchamia ją launchd.
     /// Bez tego filtra detektor sierot zgłosiłby cały Dock użytkownika.
     static func isGUIApp(_ command: String) -> Bool {
-        command.contains(".app/Contents/")
+        command.containsLiteral(".app/Contents/")
             || command.hasPrefix("/System/")
             || command.hasPrefix("/Applications/")
-            || command.contains("/Library/PrivateFrameworks/")
-            || command.contains("XPCServices")
+            || command.containsLiteral("/Library/PrivateFrameworks/")
+            || command.containsLiteral("XPCServices")
     }
 }

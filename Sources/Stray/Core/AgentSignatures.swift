@@ -15,7 +15,7 @@ enum AgentSignatures {
     /// który ma terminal sterujący — reszta to aplikacja lub jej infrastruktura.
     static func kind(name: String, command: String, tty: String?) -> AgentKind? {
         guard isAgent(name: name, command: command) else { return nil }
-        if command.contains(".app/Contents/") { return .desktopApp }
+        if command.containsLiteral(".app/Contents/") { return .desktopApp }
         let n = name.lowercased()
         if n.contains("helper") || n.contains("crashpad") { return .helper }
         return tty != nil ? .cliSession : .helper
@@ -44,7 +44,7 @@ enum AgentSignatures {
     /// Wersja ze ścieżką — mocniejsza, bo odrzuca cokolwiek, co przyszło z systemu.
     /// Apple nie dostarcza agentów AI, więc żaden proces spod `/System/` nim nie jest.
     static func isAgent(name: String, command: String) -> Bool {
-        guard !command.hasPrefix("/System/"), !command.contains("/System/Library/") else {
+        guard !command.hasPrefix("/System/"), !command.containsLiteral("/System/Library/") else {
             return false
         }
         return isAgent(name)

@@ -216,9 +216,9 @@ reports about itself:
 
 | | |
 |---|---|
-| CPU | **0.83%** of one core (steady state, 500 processes tracked) |
+| CPU | **0.71%** of one core (steady state, 500 processes tracked) |
 | Memory | 79 MB RSS (21 MB is the core; the rest is the SwiftUI baseline) |
-| Sampling tick | ~25 ms of CPU per 3 s |
+| Sampling tick | ~21 ms of CPU per 3 s |
 | Full disk scan | 8.4 s |
 
 A tool for catching resource hogs has to publish its own bill, so the popover footer
@@ -242,6 +242,24 @@ shows Stray's current CPU usage at all times.
 > to read one element, twice per process per tick. Fixing both brought a tick from 247 ms
 > of CPU down to 25 ms. The lesson is in the first sentence of this section: an app's
 > self-reported cost is a claim, not a measurement, until something outside it agrees.
+>
+> A later pass found the figure had drifted back to **1.22%**, and the cause was the same
+> class of mistake in a new disguise. With Foundation imported, `String.contains` is *not*
+> the standard-library method — it resolves to one that goes through
+> `range(of:options:range:locale:)`, i.e. locale-aware, canonical-equivalence comparison.
+> Searching for the ASCII constant `/System/Library/` cost **2162 ns** that way against
+> **216 ns** for a plain UTF-8 scan, and it ran for every one of ~500 processes every tick.
+> Second: `lastTick` was published on every tick and read by nobody — and because
+> `ObservableObject` invalidates at object granularity, that alone rebuilt the entire
+> `MenuBarExtra` scene every 3 s to redraw an identical glyph. Third: `RingBuffer.values.last`
+> — the *same* bug called out above — had survived in `childMap()`, because a second call
+> site looked like a harmless helper.
+>
+> One proposed fix was **measured and thrown away**: suspending UI updates while the popover
+> is closed. The hypothesis came from comparing a 44-minute-old process against a
+> 20-second-old one, which is not a controlled comparison — the history buffer takes 6 minutes
+> to fill, and that, not the popover, explained the gap. A three-way A/B showed the gate
+> was worth 0.53% → 0.54%, i.e. nothing, so it was removed rather than kept for the story.
 
 ---
 

@@ -22,7 +22,7 @@ enum Titles {
         let cmd = meta.command
         for marker in ["next dev", "expo start", "vite", "metro", "webpack", "nodemon",
                        "jest", "pytest", "tsc", "rollup", "storybook"] {
-            if cmd.contains(marker) {
+            if cmd.containsLiteral(marker) {
                 if let port = extractPort(cmd) { return "\(marker) :\(port)" }
                 return marker
             }

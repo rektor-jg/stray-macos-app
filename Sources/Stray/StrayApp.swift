@@ -18,7 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct StrayApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var engine = Engine.shared
+    /// Obserwowany jest STAN IKONY, nie silnik. Obserwowanie silnika znaczyło
+    /// przebudowanie sceny przy każdym takcie — patrz `MenuBarState`.
+    @StateObject private var menuBar = MenuBarState.shared
 
     init() {
         // Tryb CLI: `Stray --scan` robi jeden przebieg i kończy, bez GUI.
@@ -42,7 +44,7 @@ struct StrayApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            RootView(engine: engine)
+            RootView(engine: Engine.shared)
         } label: {
             Image(systemName: iconName)
         }
@@ -54,6 +56,6 @@ struct StrayApp: App {
     /// fitness — a w pasku menu, wśród samych figur geometrycznych, łapa jest
     /// natychmiast rozpoznawalna.
     private var iconName: String {
-        engine.criticalCount > 0 || engine.warningCount > 0 ? "pawprint.fill" : "pawprint"
+        menuBar.alert ? "pawprint.fill" : "pawprint"
     }
 }

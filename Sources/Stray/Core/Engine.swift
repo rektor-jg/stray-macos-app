@@ -12,7 +12,6 @@ final class Engine: ObservableObject {
     @Published private(set) var tracked: [TrackedProcess] = []
     @Published private(set) var selfCostMillis: Double = 0
     @Published private(set) var trackedCount: Int = 0
-    @Published private(set) var lastTick: Date?
     @Published private(set) var live = LiveFootprint()
     @Published private(set) var today = DailyFootprint(day: FootprintLedger.dayKey())
     @Published private(set) var weekCPUHours: Double = 0
@@ -126,7 +125,10 @@ final class Engine: ObservableObject {
                 self.live = live
                 self.today = today
                 self.weekCPUHours = week
-                self.lastTick = Date()
+                // Ikona ma WŁASNY obiekt i publikuje się tylko przy zmianie stanu —
+                // patrz `MenuBarState`. Dopóki czytał ją `StrayApp` wprost z silnika,
+                // każdy takt przebudowywał scenę `MenuBarExtra`.
+                MenuBarState.shared.update(findings: self.findings)
                 self.notifyIfNeeded()
             }
         }
