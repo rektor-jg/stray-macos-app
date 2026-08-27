@@ -1,6 +1,10 @@
 /* --- ogólne --- */
 "lang.system" = "System";
 "app.quit" = "Quit Stray";
+"app.updates" = "Check for updates";
+"app.updates.note" = "The only network connection Stray makes. Once a day, to GitHub.";
+"update.available" = "· %@ available";
+"update.error" = "check failed";
 "app.language" = "Language";
 "app.tracked" = "%d processes watched";
 "app.selfcost" = "Stray: %.2f%% CPU";
@@ -126,6 +130,7 @@
 "disk.onlyreclaimable" = "Only safe to delete";
 "disk.rescan" = "A scan takes about %d s";
 "disk.total" = "Total %@";
+"disk.group.summary" = "%1$d items · %2$@";
 "disk.reclaimable" = "safely reclaimable %@";
 "disk.copy" = "Copy";
 
@@ -149,6 +154,7 @@
 "disk.stage.derived" = "DerivedData";
 "disk.stage.caches" = "package caches";
 "disk.stage.modules" = "node_modules";
+"disk.stage.deletable" = "what can be removed";
 
 /* --- kasowanie z dysku --- */
 "disk.trash" = "Move to Trash";
@@ -166,6 +172,35 @@
 "disk.deleting" = "Deleting…";
 "cli.dryrun.title" = "WHAT A CLEANUP WOULD REMOVE (dry run — nothing is deleted)";
 "cli.dryrun.protected" = "Protected — not deletable";
+"cli.sample" = "sample %1$d/%2$d";
+"cli.processes" = "%d processes";
+"cli.clean" = "All clear — nothing found among %d processes.";
+"cli.total" = "Total: %1$d findings, %2$.0f MB reclaimable";
+"cli.selfcost" = "Own cost: %1$.3f%% CPU (measured), tick %2$.1f ms wall, cold start %3$.0f ms";
+"cli.skipped" = "%1$@ skipped: %2$@";
+"cli.scanning" = "scanning: %@";
+
+"cli.footprint.title" = "AI FOOTPRINT ON THIS SYSTEM";
+"cli.section.now" = "NOW";
+"cli.section.today" = "TODAY (%@)";
+"cli.section.week" = "THIS WEEK";
+"cli.label.aiprocesses" = "AI processes:";
+"cli.label.cpu" = "CPU:";
+"cli.label.memory" = "Memory:";
+"cli.label.unattributed" = "Unattributed:";
+"cli.label.cputime" = "CPU time:";
+"cli.label.peakmem" = "Peak memory:";
+"cli.label.reclaimed" = "Reclaimed:";
+"cli.breakdown" = "%1$d CLI sessions · %2$d desktop app · %3$d helpers · %4$d descendants";
+"cli.unattributed.value" = "%1$d processes, %2$@";
+"cli.unattributed.note" = "(orphaned before Stray started — NOT counted towards AI)";
+"cli.reclaimed.value" = "%1$@ in %2$d cleanups";
+
+"cli.disk.title" = "SPACE TAKEN BY AI";
+"cli.disk.summary" = "SUMMARY";
+"cli.disk.totalseen" = "Total seen:         %@";
+"cli.disk.safe" = "Safe to delete (×): %@";
+"cli.disk.duration" = "Scan took %.1f s";
 "attribution.env" = "left behind by %@ session (read from its environment)";
 "attribution.env.live" = "left behind by %@ — session PID %d still running";
 "attribution.env.dead" = "left behind by %@ — session PID %d is gone";

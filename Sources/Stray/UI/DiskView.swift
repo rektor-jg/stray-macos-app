@@ -58,10 +58,17 @@ struct DiskView: View {
             Divider()
 
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(report.items.filter { !showOnlyReclaimable || $0.safeToDelete }) { item in
-                        DiskItemRow(item: item) { pendingDeletion = [item] }
-                        Divider()
+                LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    let visible = report.items.filter { !showOnlyReclaimable || $0.safeToDelete }
+                    ForEach(report.groupedByConfidence(visible), id: \.0) { conf, items in
+                        Section {
+                            ForEach(items) { item in
+                                DiskItemRow(item: item) { pendingDeletion = [item] }
+                                Divider()
+                            }
+                        } header: {
+                            ConfidenceHeader(confidence: conf, items: items)
+                        }
                     }
                 }
             }
@@ -103,10 +110,11 @@ struct DiskView: View {
         }
     }
 
-    /// Dla scratchpadów liczymy tylko te podkatalogi, które faktycznie znikną —
-    /// obietnica w przycisku musi się zgadzać z tym, co się wydarzy.
+    /// Suma z POLICZONYCH JUŻ wartości. Nie wolno tu wywołać
+    /// `DiskActions.deletableBytes` — to `du` w podprocesie, a ta funkcja
+    /// jest wołana z ciała widoku przy każdym odświeżeniu.
     private func deletableTotal(_ items: [DiskItem]) -> UInt64 {
-        items.reduce(0) { $0 + DiskActions.deletableBytes($1) }
+        items.reduce(0) { $0 + $1.deletableBytes }
     }
 
     private func categoryColor(_ c: DiskCategory) -> Color {
@@ -117,6 +125,29 @@ struct DiskView: View {
         case .packageCache: return .blue
         case .nodeModules:  return .purple
         }
+    }
+}
+
+/// Nagłówek grupy pewności. Etykieta stoi przy pozycjach, a nie w legendzie na dole,
+/// bo README obiecuje, że liczby z różnych poziomów NIGDY nie sumują się bez etykiety —
+/// a lista bez nagłówków jest dokładnie takim niepodpisanym sumowaniem.
+struct ConfidenceHeader: View {
+    let confidence: Confidence
+    let items: [DiskItem]
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: confidence.symbol)
+                .font(.caption2).foregroundStyle(confidence.color)
+            Text(confidence.label).font(.caption).bold()
+            Spacer()
+            Text(L("disk.group.summary", items.count,
+                   byteString(items.reduce(0) { $0 + $1.bytes })))
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(.bar)
+        .help(confidence.explanation)
     }
 }
 

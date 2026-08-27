@@ -237,7 +237,15 @@ final class SecurityTests: XCTestCase {
 
     /// Aplikacja nie ma prawa wychodzić do sieci — czyta cudze linie poleceń,
     /// więc każde połączenie byłoby kanałem wycieku.
-    func testNoNetworkSymbolsLinked() throws {
+    /// Do wersji 0.2.0 ten test sprawdzał, że binarka NIE LINKUJE ŻADNYCH symboli
+    /// sieciowych. Sprawdzanie aktualizacji tę gwarancję zmieniło, więc musiała zostać
+    /// zastąpiona — ale nie samą deklaracją w README.
+    ///
+    /// Zostaje węższa i nadal twarda: jedynym wyjściem do sieci wolno być URLSession,
+    /// czyli ścieżce, którą da się obejrzeć w jednym pliku i sprawdzić testem niżej.
+    /// Gniazda BSD w tej binarce oznaczałyby własny, nieaudytowalny kanał — a Stray
+    /// czyta zmienne środowiskowe cudzych procesów i przechodzi obok żywych tokenów.
+    func testNoHandRolledSocketsLinked() throws {
         let binary = ".build/debug/StrayPackageTests.xctest/Contents/MacOS/StrayPackageTests"
         try XCTSkipUnless(FileManager.default.fileExists(atPath: binary), "brak zbudowanej binarki")
         let task = Process()
@@ -249,8 +257,52 @@ final class SecurityTests: XCTestCase {
         try task.run()
         let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         task.waitUntilExit()
-        for forbidden in ["_CFURLSessionCreate", "_connect$", "NSURLConnection"] {
-            XCTAssertFalse(out.contains(forbidden), "znaleziono symbol sieciowy: \(forbidden)")
+        for forbidden in ["_socket", "_connect", "_bind", "_listen", "_sendto", "_recvfrom"] {
+            XCTAssertFalse(out.contains("\n\(forbidden)\n") || out.hasSuffix(forbidden),
+                           "własne gniazdo w binarce: \(forbidden)")
         }
+    }
+
+    /// Świeża instalacja nie ma prawa odezwać się do sieci sama z siebie.
+    func testUpdateCheckIsOffByDefault() throws {
+        let suite = "stray.tests.updates"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertFalse(defaults.bool(forKey: UpdateChecker.enabledKey),
+                       "brak wpisu musi znaczyć: wyłączone")
+    }
+
+    /// Dokładnie to, co wychodzi z tej binarki do sieci — obejrzane bez dotykania sieci.
+    func testUpdateRequestCarriesNothingAboutTheMachine() throws {
+        let r = UpdateChecker.request()
+        let url = try XCTUnwrap(r.url)
+
+        XCTAssertEqual(url, UpdateChecker.endpoint, "adres jest przypięty, nie konfigurowalny")
+        XCTAssertEqual(url.scheme, "https")
+        XCTAssertNil(URLComponents(url: url, resolvingAgainstBaseURL: false)?.query,
+                     "żadnych parametrów zapytania")
+        XCTAssertEqual(r.httpMethod, "GET")
+        XCTAssertNil(r.httpBody, "GET bez treści — nie ma czym wysłać niczego o maszynie")
+        XCTAssertNil(r.httpBodyStream)
+
+        let headers = r.allHTTPHeaderFields ?? [:]
+        XCTAssertEqual(Set(headers.keys), ["Accept", "User-Agent"],
+                       "żadnych dodatkowych nagłówków")
+        XCTAssertEqual(headers["User-Agent"], "Stray",
+                       "User-Agent bez wersji aplikacji i bez wersji systemu")
+        XCTAssertFalse(headers.values.contains { $0.contains(UpdateChecker.currentVersion) },
+                       "wersja aplikacji nie wychodzi w nagłówkach")
+    }
+
+    /// „0.10.0" jest nowsze niż „0.9.0". Porównanie leksykograficzne twierdziłoby inaczej
+    /// i po dziesiątym wydaniu plakietka zamilkłaby na zawsze.
+    func testVersionComparisonIsNumericNotLexicographic() {
+        XCTAssertTrue(UpdateChecker.isNewer("0.10.0", than: "0.9.0"))
+        XCTAssertFalse(UpdateChecker.isNewer("0.9.0", than: "0.10.0"))
+        XCTAssertTrue(UpdateChecker.isNewer("v1.0.0", than: "0.9.9"))
+        XCTAssertFalse(UpdateChecker.isNewer("0.2.0", than: "0.2.0"), "ta sama wersja to nie update")
+        XCTAssertFalse(UpdateChecker.isNewer("0.1.0", than: "0.2.0"))
+        XCTAssertTrue(UpdateChecker.isNewer("0.3.0-beta1", than: "0.2.0"))
     }
 }

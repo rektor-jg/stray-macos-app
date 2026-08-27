@@ -69,6 +69,14 @@ enum DiskScanner {
         progress?(L("disk.stage.modules"))
         report.items.append(contentsOf: scanNodeModules(home: home))
 
+        // Ile z każdej pozycji da się realnie usunąć — liczone TU, raz, w tle,
+        // a nie przy każdym odświeżeniu widoku. Dla wszystkiego poza scratchpadami
+        // to darmowe przepisanie `bytes`; tylko one schodzą do `du`.
+        progress?(L("disk.stage.deletable"))
+        for i in report.items.indices {
+            report.items[i].deletableBytes = DiskActions.deletableBytes(report.items[i])
+        }
+
         report.durationSeconds = Date().timeIntervalSince(started)
         report.scannedAt = Date()
         report.items.sort { $0.bytes > $1.bytes }

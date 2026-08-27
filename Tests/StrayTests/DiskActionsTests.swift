@@ -20,10 +20,40 @@ final class DiskActionsTests: XCTestCase {
     }
 
     private func item(path: String, safe: Bool = true,
-                      category: DiskCategory = .agentData, bytes: UInt64 = 1024) -> DiskItem {
+                      category: DiskCategory = .agentData, bytes: UInt64 = 1024,
+                      confidence: Confidence = .measured) -> DiskItem {
         DiskItem(path: path, displayName: "test", bytes: bytes, category: category,
-                 confidenceRaw: Confidence.measured.rawValue, safeToDelete: safe,
+                 confidenceRaw: confidence.rawValue, safeToDelete: safe,
                  note: "", suggestedCommand: nil)
+    }
+
+    // MARK: - kolejność listy
+
+    /// Lista dyskowa jest w praktyce rekomendacją: użytkownik czyta od góry i kasuje
+    /// od góry. Sortowanie wyłącznie po rozmiarze stawiało więc na pierwszym miejscu
+    /// największy cache npm — pozycję WYWNIOSKOWANĄ z poszlak — a zmierzone katalogi
+    /// agenta spychało niżej. Pewniaki mają być na górze niezależnie od rozmiaru.
+    func testMeasuredItemsComeFirstRegardlessOfSize() {
+        var report = DiskReport()
+        report.items = [
+            item(path: "/a", bytes: 40_000_000_000, confidence: .inferred),   // największe
+            item(path: "/b", bytes: 1_048_576, confidence: .measured),        // najmniejsze
+            item(path: "/c", bytes: 5_000_000_000, confidence: .traced),
+        ]
+
+        let groups = report.groupedByConfidence()
+
+        XCTAssertEqual(groups.map(\.0), [.measured, .traced, .inferred],
+                       "zmierzone na górze, wywnioskowane na dole")
+        XCTAssertEqual(groups.first?.1.first?.path, "/b",
+                       "najmniejsza zmierzona pozycja bije 40 GB wywnioskowanych")
+    }
+
+    /// Puste poziomy nie mają prawa zostawiać pustych nagłówków na ekranie.
+    func testEmptyConfidenceTiersAreOmitted() {
+        var report = DiskReport()
+        report.items = [item(path: "/a", confidence: .measured)]
+        XCTAssertEqual(report.groupedByConfidence().map(\.0), [.measured])
     }
 
     // MARK: - bariera 1: tylko oznaczone jako bezpieczne

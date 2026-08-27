@@ -28,6 +28,19 @@ struct DiskItem: Codable, Sendable, Identifiable {
     let note: String
     let suggestedCommand: String?
 
+    /// Ile z tej pozycji da się realnie usunąć — policzone RAZ, przy skanie.
+    ///
+    /// Dla wszystkiego poza scratchpadami to po prostu `bytes`. Dla nich trzeba
+    /// wejść do katalogu i zmierzyć te podkatalogi, które faktycznie znikną —
+    /// a to znaczy `du` na każdym z nich.
+    ///
+    /// Pole istnieje, ŻEBY INTERFEJS NIGDY TEGO NIE LICZYŁ. Wcześniej `DiskView`
+    /// wołał `DiskActions.deletableBytes` z ciała widoku, żeby złożyć napis na
+    /// przycisku — a SwiftUI odświeża ciało przy każdym takcie silnika, czyli co 3 s.
+    /// Aplikacja forkowała `du` i chodziła po dysku w kółko, na głównym wątku:
+    /// zmierzone 9,6% rdzenia bez przerwy, przy obiecanych w README 0,03%.
+    var deletableBytes: UInt64 = 0
+
     var id: String { path }
     var confidence: Confidence { Confidence(rawValue: confidenceRaw) ?? .inferred }
 }
@@ -42,6 +55,23 @@ struct DiskReport: Codable, Sendable {
     }
     var reclaimable: UInt64 { items.filter(\.safeToDelete).reduce(0) { $0 + $1.bytes } }
     var grandTotal: UInt64 { items.reduce(0) { $0 + $1.bytes } }
+
+    /// Pozycje pogrupowane po poziomie pewności, od najpewniejszych.
+    ///
+    /// Kolejność nie jest kosmetyką. Płaska lista sortowana po rozmiarze stawiała na górze
+    /// największy cache npm — czyli WYWNIOSKOWANY z poszlak — a zmierzone katalogi agenta
+    /// spychała niżej. Użytkownik czyta od góry i kasuje od góry, więc porządek listy
+    /// jest w praktyce rekomendacją. Rekomendować należy pewniaki.
+    ///
+    /// Ten sam podział i ta sama kolejność co w `--disk`; wcześniej GUI i CLI
+    /// pokazywały te same dane w dwóch różnych porządkach.
+    func groupedByConfidence(_ items: [DiskItem]? = nil) -> [(Confidence, [DiskItem])] {
+        let source = items ?? self.items
+        return [Confidence.measured, .traced, .inferred].compactMap { conf in
+            let group = source.filter { $0.confidence == conf }
+            return group.isEmpty ? nil : (conf, group)
+        }
+    }
 
     func byCategory() -> [(DiskCategory, UInt64)] {
         DiskCategory.allCases

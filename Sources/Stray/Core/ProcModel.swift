@@ -27,6 +27,33 @@ struct ProcMeta: Sendable, Identifiable {
     /// Terminal sterujący z chwili pierwszego zobaczenia; `nil` = brak (`??` w `ps`).
     let tty: String?
 
+    /// Czy to narzędzie deweloperskie z linii poleceń, którego osierocenie jest podejrzane
+    /// — policzone RAZ, przy pierwszym zobaczeniu procesu.
+    ///
+    /// `command` nie zmienia się przez całe życie procesu, więc odpowiedź też nie.
+    /// Liczenie jej w każdym takcie oznaczało dzielenie tych samych linii poleceń
+    /// na te same słowa 500 razy na takt, w czterech różnych miejscach programu.
+    let isOrphanableDevTool: Bool
+
+    /// Pole wyliczane jest TUTAJ, a nie przekazywane z zewnątrz — inaczej dałoby się
+    /// zbudować `ProcMeta`, którego klasyfikacja przeczy jego własnej linii poleceń.
+    init(pid: Int32, uid: uid_t, name: String, command: String,
+         startedAt: Date, firstSeenAt: Date, originalPPID: Int32,
+         originalAncestry: [String], agentEnv: ProcScanner.AgentEnv?, tty: String?) {
+        self.pid = pid
+        self.uid = uid
+        self.name = name
+        self.command = command
+        self.startedAt = startedAt
+        self.firstSeenAt = firstSeenAt
+        self.originalPPID = originalPPID
+        self.originalAncestry = originalAncestry
+        self.agentEnv = agentEnv
+        self.tty = tty
+        self.isOrphanableDevTool = ProcessRules.isDevTool(command)
+            && !ProcessRules.isGUIApp(command)
+    }
+
     var id: Int32 { pid }
 
     /// Do której sesji agenta należy ten proces.

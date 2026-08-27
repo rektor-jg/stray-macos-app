@@ -179,8 +179,7 @@ final class FootprintLedger {
 
             guard isAgent || isDescendant else {
                 // Sierota bez znanego rodzica — osobny worek, nigdy nie doliczana do AI.
-                if w.isOrphan && ProcessRules.isDevTool(w.meta.command)
-                    && !ProcessRules.isGUIApp(w.meta.command) {
+                if w.isOrphan && w.meta.isOrphanableDevTool {
                     snapshot.unattributed += 1
                     snapshot.unattributedRSSBytes += w.subtreeRSS
                     list.append(entry(w, kind: .unattributed, rss: w.subtreeRSS))

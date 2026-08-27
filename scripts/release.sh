@@ -134,6 +134,21 @@ echo ""
 echo "Sprawdź jeszcze na czysto, zanim wypuścisz:"
 echo "  xattr -w com.apple.quarantine '0081;00000000;Safari;' $DMG"
 echo "  open $DMG        # ma się otworzyć bez żadnego ostrzeżenia"
+# ─────────────────────────────────────────────────────────────
+# 6. Formuła Homebrew — generowana, nie przepisywana ręcznie
+# ─────────────────────────────────────────────────────────────
+# Wersja i suma kontrolna pochodzą z paczki, która przed chwilą powstała.
+# Wpisywane ręcznie rozjechały się już raz: Info.plist mówiło 0.2.0,
+# a cask 0.5.0 — czyli formuła wskazywała na wydanie, którego nie było.
+say "Aktualizuję formułę Homebrew"
+SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
+/usr/bin/sed -i '' \
+    -e "s/^  version \".*\"$/  version \"$VERSION\"/" \
+    -e "s/^  sha256 \".*\"$/  sha256 \"$SHA\"/" \
+    packaging/stray.rb
+echo "  ✓ packaging/stray.rb: $VERSION, $SHA"
+
 echo ""
 echo "Publikacja:"
 echo "  gh release create v$VERSION $DMG --title 'Stray $VERSION' --notes '…'"
+echo "  git add packaging/stray.rb && git commit -m 'Cask $VERSION'"

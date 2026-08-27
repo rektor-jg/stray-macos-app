@@ -23,7 +23,8 @@ enum CLI {
             total += deletable
             print("  × \(pad(item.displayName, 38)) \(byteString(deletable))")
             if blocked > 0 {
-                print("      \(byteString(blocked)) pominięte: \(L("disk.confirm.scratchpad"))")
+                print("      " + L("cli.skipped", byteString(blocked),
+                                     L("disk.confirm.scratchpad")))
             }
             if let err = validationError(item) {
                 print("      ! \(err)")
@@ -54,28 +55,39 @@ enum CLI {
         let ticks = max(2, seconds / Int(Sampler.interval))
         for i in 0..<ticks {
             ledger.record(windows: sampler.tick())
-            FileHandle.standardError.write("\rpróbka \(i + 1)/\(ticks)   ".data(using: .utf8)!)
+            FileHandle.standardError.write(
+                ("\r" + L("cli.sample", i + 1, ticks) + "   ").data(using: .utf8)!)
             if i < ticks - 1 { Thread.sleep(forTimeInterval: Sampler.interval) }
         }
         FileHandle.standardError.write("\r".data(using: .utf8)!)
 
         let live = ledger.live
-        print("ŚLAD AI W SYSTEMIE\n")
-        print("── TERAZ")
-        print("   Procesy AI:      \(live.totalProcesses)")
-        print("                    \(live.cliSessions) sesje CLI · \(live.desktopProcesses) aplikacja desktopowa · \(live.helperProcesses) pomocnicze · \(live.descendantProcesses) potomków")
-        print(String(format: "   CPU:             %.0f%%", live.cpuPercent))
-        print("   Pamięć:          \(byteString(live.rssBytes))")
+        // Etykiety są tłumaczone, więc szerokość kolumny musi być wyrównana w kodzie,
+        // a nie spacjami wpisanymi w napis — "Pamięć:" i "Memory:" mają różną długość.
+        let w = 17
+        let indent = String(repeating: " ", count: w + 3)
+        print(L("cli.footprint.title") + "\n")
+        print("── " + L("cli.section.now"))
+        print("   \(pad(L("cli.label.aiprocesses"), w))\(live.totalProcesses)")
+        print(indent + L("cli.breakdown", live.cliSessions, live.desktopProcesses,
+                         live.helperProcesses, live.descendantProcesses))
+        print("   \(pad(L("cli.label.cpu"), w))" + String(format: "%.0f%%", live.cpuPercent))
+        print("   \(pad(L("cli.label.memory"), w))\(byteString(live.rssBytes))")
         if live.unattributed > 0 {
-            print("   Nieprzypisane:   \(live.unattributed) procesów, \(byteString(live.unattributedRSSBytes))")
-            print("                    (osierocone przed startem — NIE doliczane do AI)")
+            print("   \(pad(L("cli.label.unattributed"), w))"
+                  + L("cli.unattributed.value", live.unattributed,
+                      byteString(live.unattributedRSSBytes)))
+            print(indent + L("cli.unattributed.note"))
         }
         print("")
-        print("── DZIŚ (\(ledger.today.day))")
-        print(String(format: "   Czas CPU:        %.2f h", ledger.today.cpuHours))
-        print("   Szczyt pamięci:  \(byteString(ledger.today.peakRSSBytes))")
-        print("   Odzyskane:       \(byteString(ledger.today.reclaimedBytes)) w \(ledger.today.killedProcesses) sprzątnięciach")
-        print(String(format: "\n── TYDZIEŃ\n   Czas CPU:        %.2f h", ledger.weekCPUHours))
+        print("── " + L("cli.section.today", ledger.today.day))
+        print("   \(pad(L("cli.label.cputime"), w))" + String(format: "%.2f h", ledger.today.cpuHours))
+        print("   \(pad(L("cli.label.peakmem"), w))\(byteString(ledger.today.peakRSSBytes))")
+        print("   \(pad(L("cli.label.reclaimed"), w))"
+              + L("cli.reclaimed.value", byteString(ledger.today.reclaimedBytes),
+                  ledger.today.killedProcesses))
+        print("\n── " + L("cli.section.week"))
+        print("   \(pad(L("cli.label.cputime"), w))" + String(format: "%.2f h", ledger.weekCPUHours))
         // celowo bez save(): tryb CLI tylko podgląda, a zapis należy do działającej aplikacji
     }
 
@@ -83,11 +95,12 @@ enum CLI {
     /// Tryb `--disk`: skan przestrzeni zajętej przez AI, z podziałem na poziomy pewności.
     static func disk() {
         let report = DiskScanner.scan { stage in
-            FileHandle.standardError.write("\r  skanuję: \(stage)…            ".data(using: .utf8)!)
+            FileHandle.standardError.write(
+                ("\r  " + L("cli.scanning", stage) + "…            ").data(using: .utf8)!)
         }
         FileHandle.standardError.write("\r".data(using: .utf8)!)
 
-        print("PRZESTRZEŃ ZAJĘTA PRZEZ AI\n")
+        print(L("cli.disk.title") + "\n")
         for conf in [Confidence.measured, .traced, .inferred] {
             let items = report.items.filter { $0.confidence == conf }
             guard !items.isEmpty else { continue }
@@ -100,14 +113,14 @@ enum CLI {
             }
             print("")
         }
-        print("── PODSUMOWANIE")
+        print("── " + L("cli.disk.summary"))
         for (cat, bytes) in report.byCategory() {
             print("   \(pad(cat.label, 20)) \(byteString(bytes))")
         }
         print("")
-        print("   Razem widziane:     \(byteString(report.grandTotal))")
-        print("   Bezpieczne do usunięcia (×): \(byteString(report.reclaimable))")
-        print(String(format: "   Skan trwał %.1f s", report.durationSeconds))
+        print("   " + L("cli.disk.totalseen", byteString(report.grandTotal)))
+        print("   " + L("cli.disk.safe", byteString(report.reclaimable)))
+        print("   " + L("cli.disk.duration", report.durationSeconds))
     }
 
     private static func pad(_ s: String, _ n: Int) -> String {
@@ -128,8 +141,9 @@ enum CLI {
             windows = sampler.tick()
             ledger.record(windows: windows)
             FileHandle.standardError.write(
-                "\rpróbka \(i + 1)/\(ticks)  (\(String(format: "%.1f", sampler.lastScanMillis)) ms, \(sampler.trackedCount) procesów)   "
-                    .data(using: .utf8)!)
+                ("\r" + L("cli.sample", i + 1, ticks)
+                 + String(format: "  (%.1f ms, ", sampler.lastScanMillis)
+                 + L("cli.processes", sampler.trackedCount) + ")   ").data(using: .utf8)!)
             if i < ticks - 1 { Thread.sleep(forTimeInterval: Sampler.interval) }
         }
         FileHandle.standardError.write("\n\n".data(using: .utf8)!)
@@ -145,7 +159,7 @@ enum CLI {
             .sorted { $0.severity > $1.severity }
 
         guard !findings.isEmpty else {
-            print("Czysto — nic nie znaleziono wśród \(sampler.trackedCount) procesów.")
+            print(L("cli.clean", sampler.trackedCount))
             printTracked(ledger.tracked)
             return
         }
@@ -173,12 +187,12 @@ enum CLI {
         }
         }
         let mb = Double(findings.reduce(0) { $0 + $1.reclaimBytes }) / 1_048_576
-        print(String(format: "Razem: %d znalezisk, do odzyskania %.0f MB", findings.count, mb))
+        print(L("cli.total", findings.count, mb))
         // CPU zmierzone przez rusage na samym sobie; czas zegarowy podany osobno,
         // bo to inna wielkość i mylenie ich było błędem poprzedniej wersji.
         printTracked(ledger.tracked.filter { p in !findings.contains { $0.pid == p.pid } })
-        print(String(format: "Koszt własny: %.3f%% CPU (zmierzone), takt %.1f ms zegarowo, zimny start %.0f ms",
-                     sampler.selfCPUPercent, sampler.medianScanMillis, sampler.coldStartMillis))
+        print(L("cli.selfcost", sampler.selfCPUPercent, sampler.medianScanMillis,
+                sampler.coldStartMillis))
     }
 
     /// Lista żywych procesów AI — ta sama treść, którą zakładka „Procesy" pokazuje

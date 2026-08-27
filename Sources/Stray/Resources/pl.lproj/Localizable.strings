@@ -1,6 +1,10 @@
 /* --- ogólne --- */
 "lang.system" = "Systemowy";
 "app.quit" = "Zakończ Stray";
+"app.updates" = "Sprawdzaj aktualizacje";
+"app.updates.note" = "Jedyne połączenie sieciowe, jakie robi Stray. Raz na dobę, do GitHuba.";
+"update.available" = "· dostępna %@";
+"update.error" = "nie udało się sprawdzić";
 "app.language" = "Język";
 "app.tracked" = "%d procesów pod obserwacją";
 "app.selfcost" = "Stray: %.2f%% CPU";
@@ -126,6 +130,7 @@
 "disk.onlyreclaimable" = "Tylko bezpieczne do usunięcia";
 "disk.rescan" = "Skan trwa ok. %d s";
 "disk.total" = "Razem %@";
+"disk.group.summary" = "%1$d pozycji · %2$@";
 "disk.reclaimable" = "bezpiecznie odzyskiwalne %@";
 "disk.copy" = "Kopiuj";
 
@@ -149,6 +154,7 @@
 "disk.stage.derived" = "DerivedData";
 "disk.stage.caches" = "cache pakietów";
 "disk.stage.modules" = "node_modules";
+"disk.stage.deletable" = "co da się usunąć";
 
 /* --- kasowanie z dysku --- */
 "disk.trash" = "Przenieś do Kosza";
@@ -166,6 +172,35 @@
 "disk.deleting" = "Usuwam…";
 "cli.dryrun.title" = "CO USUNĘŁOBY SPRZĄTANIE (próba na sucho — nic nie jest kasowane)";
 "cli.dryrun.protected" = "Chronione — nie do usunięcia";
+"cli.sample" = "próbka %1$d/%2$d";
+"cli.processes" = "%d procesów";
+"cli.clean" = "Czysto — nic nie znaleziono wśród %d procesów.";
+"cli.total" = "Razem: %1$d znalezisk, do odzyskania %2$.0f MB";
+"cli.selfcost" = "Koszt własny: %1$.3f%% CPU (zmierzone), takt %2$.1f ms zegarowo, zimny start %3$.0f ms";
+"cli.skipped" = "%1$@ pominięte: %2$@";
+"cli.scanning" = "skanuję: %@";
+
+"cli.footprint.title" = "ŚLAD AI W SYSTEMIE";
+"cli.section.now" = "TERAZ";
+"cli.section.today" = "DZIŚ (%@)";
+"cli.section.week" = "TYDZIEŃ";
+"cli.label.aiprocesses" = "Procesy AI:";
+"cli.label.cpu" = "CPU:";
+"cli.label.memory" = "Pamięć:";
+"cli.label.unattributed" = "Nieprzypisane:";
+"cli.label.cputime" = "Czas CPU:";
+"cli.label.peakmem" = "Szczyt pamięci:";
+"cli.label.reclaimed" = "Odzyskane:";
+"cli.breakdown" = "%1$d sesje CLI · %2$d aplikacja desktopowa · %3$d pomocnicze · %4$d potomków";
+"cli.unattributed.value" = "%1$d procesów, %2$@";
+"cli.unattributed.note" = "(osierocone przed startem — NIE doliczane do AI)";
+"cli.reclaimed.value" = "%1$@ w %2$d sprzątnięciach";
+
+"cli.disk.title" = "PRZESTRZEŃ ZAJĘTA PRZEZ AI";
+"cli.disk.summary" = "PODSUMOWANIE";
+"cli.disk.totalseen" = "Razem widziane:     %@";
+"cli.disk.safe" = "Bezpieczne do usunięcia (×): %@";
+"cli.disk.duration" = "Skan trwał %.1f s";
 "attribution.env" = "zostawione przez sesję %@ (odczytane z jej środowiska)";
 "attribution.env.live" = "zostawione przez %@ — sesja PID %d nadal działa";
 "attribution.env.dead" = "zostawione przez %@ — sesja PID %d już nie żyje";

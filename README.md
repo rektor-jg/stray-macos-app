@@ -4,7 +4,7 @@
 
 Activity Monitor tells you *something* is eating your CPU. Stray tells you **whose it is, whether it is still doing anything useful, and whether it is safe to kill.**
 
-<sub>Swift 6 · SwiftUI · macOS 14+ · no sandbox, no root, no network</sub>
+<sub>Swift 6 · SwiftUI · macOS 14+ · no sandbox, no root, no telemetry</sub>
 
 ---
 
@@ -76,6 +76,19 @@ Killing an orphan does not stop the session from producing the next one. "2 orph
 | **Stuck** | high CPU **and** single-threaded **and** zero wakeups **and** zero disk I/O — a loop making no progress |
 | **Orphan** | `PPID == 1` **and** a CLI dev tool **and** old — with sockets sampled over time to tell "in use" from "forgotten" |
 | **Leak** | RSS climbing monotonically across a 10-minute window |
+
+Below the findings, **every live AI process Stray is tracking** — name, PID, CPU, memory
+and the session it belongs to, ranked by memory. Without it, a clean machine and a broken
+scanner produced the same screen: "All clear", while fifteen agent processes held 3.8 GB.
+The classification comes from the same ledger that produces the Overview totals, so the
+rows add up to the number one screen over rather than being a second opinion.
+
+Any row can be killed, behind a confirmation calibrated to what the process is — a live
+CLI session, the desktop app, a descendant whose parent session will simply start it
+again. The card states what actually disappears, because killing walks the whole subtree
+leaves-first while the row shows only its root. **Cancel is the default action on every
+variant**: on a list where everything is working correctly, nothing destructive should be
+one Return away.
 
 ### Disk — what AI left on the filesystem
 
@@ -197,19 +210,38 @@ Four decisions everything else follows from:
 
 ## Performance
 
-Measured externally with `proc_pid_rusage`, not by the app's own stopwatch:
+Measured **externally**, by differencing the process's cumulative CPU time over a
+known window — never by the app's own stopwatch, and never by a number the app
+reports about itself:
 
 | | |
 |---|---|
-| CPU | **0.267%** of one core |
-| Memory | 71 MB RSS (21 MB is the core; the rest is the SwiftUI baseline) |
-| Sampling tick | ~1 ms of CPU per 3 s |
-| Cold start | ~25 ms — one `sysctl` per process for command line and environment |
-| Full disk scan | 7.0 s |
+| CPU | **0.83%** of one core (steady state, 500 processes tracked) |
+| Memory | 79 MB RSS (21 MB is the core; the rest is the SwiftUI baseline) |
+| Sampling tick | ~25 ms of CPU per 3 s |
+| Full disk scan | 8.4 s |
 
-A tool for catching resource hogs has to publish its own bill, so the popover footer shows Stray's current CPU usage at all times.
+A tool for catching resource hogs has to publish its own bill, so the popover footer
+shows Stray's current CPU usage at all times.
 
-> An earlier version reported this figure from a wall-clock stopwatch around the scan and consequently overstated its own cost by 10×. A tick takes 6–10 ms of wall time but ~1 ms of CPU; the rest is waiting on syscalls. It now measures itself the same way it measures every other process.
+> **This number has been wrong twice, in opposite directions, and the second time was
+> far worse.** An early version wrapped a wall-clock stopwatch around the scan and
+> overstated its cost by 10×. The fix — measuring CPU time via `proc_pid_rusage`,
+> the same way every other process is measured — was correct in principle and wrong
+> in practice, because `pti_total_user` and `pti_total_system` are **not nanoseconds**.
+> They are mach absolute time units. On Intel one unit is exactly 1 ns and nothing
+> looks amiss; on Apple Silicon it is 125/3 ns, so every CPU figure in the app was
+> understated by **41.67×**. That was not a cosmetic error: D1 requires a single
+> thread, so 100% of a core is its ceiling — divided by 41.67 that ceiling became 2.4%,
+> against a 70% threshold. **The spinner detector could never fire on any M-series Mac.**
+>
+> With the conversion fixed, the real cost turned out to be **8.25% of a core**, not the
+> 0.267% printed here for months. Two algorithmic bugs accounted for almost all of it:
+> `isDevTool` re-split the entire command line once per candidate token — up to 30 passes
+> per process per tick — and `RingBuffer.values.last` copied the whole 120-sample buffer
+> to read one element, twice per process per tick. Fixing both brought a tick from 247 ms
+> of CPU down to 25 ms. The lesson is in the first sentence of this section: an app's
+> self-reported cost is a claim, not a measurement, until something outside it agrees.
 
 ---
 
@@ -266,17 +298,26 @@ Stray --clean       # dry run: what a cleanup would remove (deletes nothing)
 ### Tests
 
 ```bash
-swift test          # 50 tests, ~0.5 s
+swift test          # 59 tests, ~1.4 s
 ```
 
 ---
 
 ## Privacy and permissions
 
-- **No network.** No `URLSession`, no sockets, no telemetry. `nm -u` on the built binary shows zero networking symbols, and a test enforces it.
+- **No telemetry, and exactly one network call — off by default.** Through 0.2.0 this app linked no networking symbols at all, and a test enforced it. Optional update checking changed that, so the guarantee was replaced rather than quietly dropped:
+
+  - It does nothing until you turn it on. A missing preference means disabled, and a test pins that.
+  - When on, it makes **one** request, at most once a day: `GET https://api.github.com/repos/…/releases/latest`. The URL is hard-coded, not configurable and not taken from any response.
+  - The request has **no body**, no query string, and exactly two headers. `User-Agent` is the constant `"Stray"` — the default header would leak the app version and your macOS version. A test asserts all of this by inspecting the request object, so what leaves the binary is auditable without a packet capture.
+  - The session is ephemeral: no cookies, no cache, no credential store.
+  - It never downloads or installs anything. It shows a badge; clicking it opens your browser.
+  - Nothing about your machine, processes, or environment is transmitted — there is no field in the request capable of carrying it.
+
+  The old `nm -u` test survives in narrowed form: the binary must still link **no BSD sockets**, so `URLSession` remains the single auditable path out. This matters more here than in most apps — Stray reads other processes' environment variables, which means it walks past live API tokens.
 - **No root, no sandbox.** Everything works on processes owned by the current user via `libproc`. No password prompts, no privileged helper. App Store distribution is therefore impossible — its sandbox blocks reading other processes, which is the entire function of the app.
 - **Secrets are masked** before anything is copied to the clipboard, shown in the UI, or written to disk. Command lines routinely contain API keys. 24 token prefixes and 20 parameter names, in both `=` and space-separated forms.
-- **No subprocess injection.** The three external tools invoked (`du`, `sample`) are called with absolute paths and argument arrays. No shell is involved anywhere.
+- **No subprocess injection.** The two external tools invoked (`/usr/bin/du`, `/usr/bin/sample`) are called with absolute paths and argument arrays. No shell is involved anywhere.
 
 ---
 

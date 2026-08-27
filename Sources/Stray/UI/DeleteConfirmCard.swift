@@ -12,7 +12,7 @@ struct DeleteConfirmCard: View {
     let dismiss: () -> Void
 
     private var total: UInt64 {
-        items.reduce(0) { $0 + DiskActions.deletableBytes($1) }
+        items.reduce(0) { $0 + $1.deletableBytes }
     }
     private var touchesScratchpads: Bool {
         items.contains { DiskActions.isScratchpadRoot($0.path) }
@@ -37,7 +37,7 @@ struct DeleteConfirmCard: View {
                             Text(item.displayName)
                                 .font(.caption).lineLimit(1).truncationMode(.head)
                             Spacer(minLength: 4)
-                            Text(byteString(DiskActions.deletableBytes(item)))
+                            Text(byteString(item.deletableBytes))
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
                     }

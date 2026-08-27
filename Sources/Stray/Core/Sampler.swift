@@ -60,6 +60,22 @@ final class Sampler {
     @discardableResult
     func tick(now: Date = Date()) -> [ProcWindow] {
         let started = Date()
+        // Pomiar obejmuje CAŁY takt, łącznie z budowaniem okien.
+        //
+        // Wcześniej kończył się zaraz po pętli próbkującej i pomijał dwie najdroższe
+        // fazy — sondowanie gniazd i budowanie okien. Aplikacja raportowała „takt 2,6 ms"
+        // przy takcie, który kosztował 247 ms. Liczba, którą program podaje o sobie,
+        // musi obejmować całą pracę, którą wykonuje.
+        defer {
+            lastScanMillis = Date().timeIntervalSince(started) * 1000
+            if coldStartMillis == 0 {
+                // Pierwszy takt czyta linię poleceń i środowisko KAŻDEGO procesu.
+                // Późniejsze robią to tylko dla nowych, więc mieszanie ich to błąd pomiaru.
+                coldStartMillis = lastScanMillis
+            } else {
+                recentCosts.append(lastScanMillis)
+            }
+        }
         let pids = ProcScanner.listPIDs()
         var alive = Set<Int32>()
 
@@ -76,11 +92,12 @@ final class Sampler {
                 let ancestry = buildAncestry(startingFrom: ppid)
                 // Jeden sysctl daje i argumenty, i znaczniki środowiskowe.
                 let info = ProcScanner.processInfo(pid)
+                let cmd = info.command ?? name
                 metas[pid] = ProcMeta(
                     pid: pid,
                     uid: uid,
                     name: name,
-                    command: info.command ?? name,
+                    command: cmd,
                     startedAt: startedAt,
                     firstSeenAt: now,
                     originalPPID: ppid,
@@ -99,15 +116,7 @@ final class Sampler {
             history.removeValue(forKey: pid)
         }
 
-        lastScanMillis = Date().timeIntervalSince(started) * 1000
         measureSelf(at: Date())
-        if coldStartMillis == 0 {
-            // Pierwszy takt czyta linię poleceń i środowisko KAŻDEGO procesu — ~30 ms.
-            // Późniejsze robią to tylko dla nowych, więc mieszanie ich to błąd pomiaru.
-            coldStartMillis = lastScanMillis
-        } else {
-            recentCosts.append(lastScanMillis)
-        }
         trackedCount = metas.count
 
         // Gniazda: wyłącznie osierocone narzędzia deweloperskie. Na maszynie źródłowej
@@ -119,9 +128,7 @@ final class Sampler {
         // z 4,0 do 7,1 ms na próbkę.
         let kids = childMap()
         for (pid, meta) in metas {
-            let isOrphanDevTool = history[pid]?.values.last?.ppid == 1
-                && ProcessRules.isDevTool(meta.command)
-                && !ProcessRules.isGUIApp(meta.command)
+            let isOrphanDevTool = history[pid]?.last?.ppid == 1 && meta.isOrphanableDevTool
             guard isOrphanDevTool else { sockets.removeValue(forKey: pid); continue }
             var sub = ProcScanner.socketState(pid)
             for child in descendants(of: pid, children: kids) {
@@ -140,7 +147,7 @@ final class Sampler {
         var children: [Int32: [Int32]] = [:]
         var rssByPID: [Int32: UInt64] = [:]
         for (pid, ring) in history {
-            guard let last = ring.values.last else { continue }
+            guard let last = ring.last else { continue }
             children[last.ppid, default: []].append(pid)
             rssByPID[pid] = last.rss
         }
@@ -178,8 +185,7 @@ final class Sampler {
         guard let latest = samples.1 else { return false }
 
         // sierota będąca narzędziem deweloperskim — D2
-        if latest.ppid == 1 && ProcessRules.isDevTool(meta.command)
-            && !ProcessRules.isGUIApp(meta.command) { return true }
+        if latest.ppid == 1 && meta.isOrphanableDevTool { return true }
 
         // cokolwiek dużego w pamięci — D3 łapie wycieki liczone w setkach MB
         if latest.rss > 100 * 1_048_576 { return true }

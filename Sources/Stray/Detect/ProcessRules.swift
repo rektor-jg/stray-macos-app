@@ -19,7 +19,7 @@ enum ProcessRules {
     ]
 
     /// Procesy CLI, których osierocenie jest podejrzane.
-    private static let devTools = [
+    private static let devTools: Set<String> = [
         "npm", "npx", "pnpm", "yarn", "bun", "node", "deno",
         "next", "vite", "metro", "expo", "nodemon", "webpack-dev-server",
         "python", "python3", "flask", "uvicorn", "gunicorn", "django",
@@ -33,11 +33,17 @@ enum ProcessRules {
     }
 
     static func isDevTool(_ command: String) -> Bool {
-        let c = command.lowercased()
-        return devTools.contains { token in
-            // dopasowanie po całych słowach, żeby "node" nie łapało "/Applications/Nodegraph.app"
-            c.split(whereSeparator: { " /=".contains($0) }).contains(Substring(token))
-        }
+        // Dopasowanie po CAŁYCH SŁOWACH, żeby "node" nie łapało "/Applications/Nodegraph.app".
+        //
+        // Podział linii poleceń robimy RAZ. Wcześniej `split` stał wewnątrz domknięcia
+        // przekazanego do `devTools.contains`, więc wykonywał się od nowa dla KAŻDEGO
+        // z 30 tokenów — czyli do 30 przebiegów po całej linii poleceń, na każdy proces,
+        // w każdym takcie. Zmierzone: 100 ms CPU na takt przy 500 procesach, mimo że
+        // funkcja zwracała `false` dla niemal wszystkich.
+        let words = Set(command.lowercased()
+            .split(whereSeparator: { " /=".contains($0) })
+            .map(String.init))
+        return !words.isDisjoint(with: devTools)
     }
 
     /// KAŻDA aplikacja GUI ma PPID 1, bo uruchamia ją launchd.

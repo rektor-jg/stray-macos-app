@@ -28,6 +28,16 @@ struct RingBuffer<T> {
 
     var count: Int { filled }
 
+    /// Ostatnia próbka w stałym czasie.
+    ///
+    /// `values.last` wyglądało niewinnie, a kopiowało CAŁY bufor — do 120 elementów
+    /// plus alokacja tablicy — żeby odczytać jeden. Wołane dla każdego z 500 procesów
+    /// w każdym takcie, dwa razy.
+    var last: T? {
+        guard filled > 0 else { return nil }
+        return storage[(head - 1 + storage.count) % storage.count]
+    }
+
     /// Dwie ostatnie próbki bez kopiowania całej historii — dla filtra wstępnego,
     /// który przebiega przez każdy proces w każdym takcie.
     var lastTwo: (T?, T?) {

@@ -10,6 +10,8 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Engine.shared.start()
+        // Nie robi NIC, dopóki użytkownik świadomie tego nie włączy.
+        UpdateChecker.shared.startIfEnabled()
     }
 }
 

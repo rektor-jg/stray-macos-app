@@ -98,8 +98,7 @@ struct OrphanDetector: Detector {
     func evaluate(_ w: ProcWindow, config c: DetectorConfig) -> Finding? {
         guard w.isOrphan,
               w.age > c.orphanMinAge,
-              ProcessRules.isDevTool(w.meta.command),
-              !ProcessRules.isGUIApp(w.meta.command)
+              w.meta.isOrphanableDevTool
         else { return nil }
 
         // Stan gniazd bierzemy z HISTORII, nie z jednego odczytu.

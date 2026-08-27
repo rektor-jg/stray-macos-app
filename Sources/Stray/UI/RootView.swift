@@ -61,6 +61,7 @@ enum Tab: String, CaseIterable {
 struct RootView: View {
     @ObservedObject var engine: Engine
     @ObservedObject private var localizer = Localizer.shared
+    @ObservedObject private var updates = UpdateChecker.shared
     @State private var tab: Tab = .overview
     @State private var killTarget: TrackedProcess?
     @State private var pendingDeletion: [DiskItem]?
@@ -131,6 +132,11 @@ struct RootView: View {
                     ForEach(Lang.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 Divider()
+                // Domyślnie wyłączone. To jedyny przełącznik w aplikacji, który
+                // decyduje o tym, czy binarka w ogóle odezwie się do sieci.
+                Toggle(L("app.updates"), isOn: $updates.isEnabled)
+                Text(L("app.updates.note")).font(.caption2)
+                Divider()
                 Button(L("app.quit")) { NSApplication.shared.terminate(nil) }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -144,6 +150,15 @@ struct RootView: View {
         HStack {
             Text(L("app.tracked", engine.trackedCount))
                 .font(.caption2).foregroundStyle(.secondary)
+            if let update = updates.available {
+                Link(destination: update.url) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.down.circle").font(.caption2)
+                        Text(L("update.available", update.version)).font(.caption2)
+                    }
+                }
+                .foregroundStyle(.blue)
+            }
             Spacer()
             // Narzędzie do łapania żarłoków musi publicznie pokazywać własny rachunek.
             Text(L("app.selfcost", engine.selfCostMillis))
