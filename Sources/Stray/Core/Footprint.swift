@@ -15,6 +15,51 @@ struct LiveFootprint: Sendable {
     var totalProcesses: Int { agentProcesses + descendantProcesses }
 }
 
+/// Jeden proces na liście śledzonych — zawartość zakładki „Procesy" poniżej znalezisk.
+///
+/// Powstaje w księdze, a nie obok niej, bo na pytanie „czy to jest AI" musi w programie
+/// odpowiadać jedno miejsce. Druga, równoległa klasyfikacja rozjechałaby się z liczbami
+/// na Przeglądzie przy pierwszej zmianie reguł — i nikt by tego nie zauważył,
+/// bo obie wyglądałyby wiarygodnie.
+struct TrackedProcess: Identifiable, Sendable {
+    enum Kind: Sendable {
+        case cliSession, desktopApp, helper, descendant, unattributed
+
+        var label: String {
+            switch self {
+            case .cliSession:    return L("proc.kind.cli")
+            case .desktopApp:    return L("proc.kind.desktop")
+            case .helper:        return L("proc.kind.helper")
+            case .descendant:    return L("proc.kind.descendant")
+            case .unattributed:  return L("proc.kind.unattributed")
+            }
+        }
+    }
+
+    let pid: Int32
+    let title: String
+    let kind: Kind
+    /// Dokładnie te bajty, które księga doliczyła do sumy na Przeglądzie: własny RSS
+    /// dla procesów AI, RSS poddrzewa dla nieprzypisanych sierot. Dzięki temu wiersze
+    /// sumują się do liczby pokazanej piętro wyżej, zamiast być trzecią wersją prawdy.
+    let rssBytes: UInt64
+    let cpuPercent: Double
+    let source: SessionSource?
+
+    /// Czas startu — strażnik recyklingu PID-u przy ubijaniu.
+    ///
+    /// Między próbką a kliknięciem proces mógł umrzeć, a jądro nadać ten sam numer
+    /// czemuś zupełnie innemu. Bez tego pola ubijanie z listy byłoby ubijaniem
+    /// czegokolwiek, co akurat ma ten PID.
+    let startedAt: Date
+    /// Poddrzewo, bo `terminateTree` ubija KORZEŃ RAZEM Z POTOMKAMI.
+    /// Ekran potwierdzenia musi pokazać to, co naprawdę zniknie, a nie sam korzeń.
+    let descendants: Int
+    let subtreeBytes: UInt64
+
+    var id: Int32 { pid }
+}
+
 /// Dzienne podsumowanie. Trzymane na dysku, bo sesje agentów przychodzą i odchodzą,
 /// a pytanie „ile mnie to dziś kosztowało" ma sens tylko z pamięcią dłuższą niż jedna sesja.
 struct DailyFootprint: Codable, Sendable {
@@ -68,9 +113,26 @@ struct DailyFootprint: Codable, Sendable {
 final class FootprintLedger {
     private(set) var today: DailyFootprint
     private(set) var live = LiveFootprint()
+    /// Ostatnia migawka śledzonych procesów, posortowana po pamięci.
+    private(set) var tracked: [TrackedProcess] = []
     private var history: [String: DailyFootprint]
     private var lastCPU: [Int32: UInt64] = [:]
     private var ticksSinceSave = 0
+
+    /// Pamięć podręczna etykiet — nazwy skróconej i sesji-źródła.
+    ///
+    /// `Titles.source` robi dwa syscalle na proces (czy sesja żyje, na jakim terminalu),
+    /// a lista przelicza się co 3 s. ZMIERZONE: przy 15 procesach AI kosztowało to
+    /// +4,2 ms na takt — więcej niż cały skan 500 procesów (3,3 → 7,5 ms).
+    ///
+    /// „claude · ttys003" nie zmienia się między taktami, więc odświeżamy raz na 30 s.
+    /// Ścieżka znalezisk NIE korzysta z tego cache'u i liczy źródło na świeżo,
+    /// więc opóźnienie dotyczy wyłącznie etykiety, nigdy alarmu.
+    private struct Labels { let title: String; let source: SessionSource? }
+    private var labels: [Int32: Labels] = [:]
+    private var labelTicks = 0
+    private static let labelRefreshTicks = 10
+    private let ownPID = getpid()
     private let url: URL
 
     init() {
@@ -96,8 +158,22 @@ final class FootprintLedger {
     /// Wywoływane po każdej próbce.
     func record(windows: [ProcWindow]) {
         var snapshot = LiveFootprint()
+        var list: [TrackedProcess] = []
+
+        labelTicks += 1
+        if labelTicks >= Self.labelRefreshTicks {
+            labels.removeAll(keepingCapacity: true)
+            labelTicks = 0
+        }
 
         for w in windows {
+            // Stray nigdy nie wlicza się do śladu AI, który mierzy.
+            //
+            // Uruchomiony z terminala agenta dziedziczy `CLAUDECODE` jak każdy inny
+            // potomek i był liczony jako proces AI — czyli doliczał własne ~80 MB
+            // do cudzego rachunku. Własny koszt ma osobne, uczciwsze miejsce: stopkę.
+            guard w.meta.pid != ownPID else { continue }
+
             let isAgent = AgentSignatures.isAgent(name: w.meta.name, command: w.meta.command)
             let isDescendant = w.meta.agentEnv != nil || w.meta.agentSession != nil
 
@@ -107,22 +183,28 @@ final class FootprintLedger {
                     && !ProcessRules.isGUIApp(w.meta.command) {
                     snapshot.unattributed += 1
                     snapshot.unattributedRSSBytes += w.subtreeRSS
+                    list.append(entry(w, kind: .unattributed, rss: w.subtreeRSS))
                 }
                 continue
             }
 
+            let kind: TrackedProcess.Kind
             if isAgent {
                 snapshot.agentProcesses += 1
                 switch AgentSignatures.kind(name: w.meta.name, command: w.meta.command, tty: w.meta.tty) {
-                case .cliSession: snapshot.cliSessions += 1
-                case .desktopApp: snapshot.desktopProcesses += 1
-                case .helper, .none: snapshot.helperProcesses += 1
+                case .cliSession: snapshot.cliSessions += 1;   kind = .cliSession
+                case .desktopApp: snapshot.desktopProcesses += 1; kind = .desktopApp
+                case .helper, .none: snapshot.helperProcesses += 1; kind = .helper
                 }
             } else {
                 snapshot.descendantProcesses += 1
+                kind = .descendant
             }
-            snapshot.cpuPercent += w.cpuPercent
+            // Przegląd i CLI opisują tę liczbę jako „TERAZ", więc musi być liczona
+            // z ostatniej próbki, a nie uśredniana po sześciu minutach historii.
+            snapshot.cpuPercent += w.recentCPUPercent
             snapshot.rssBytes += w.latest?.rss ?? 0
+            list.append(entry(w, kind: kind, rss: w.latest?.rss ?? 0))
 
             // przyrost czasu CPU od ostatniej próbki
             if let now = w.latest?.cpuNanos {
@@ -144,7 +226,29 @@ final class FootprintLedger {
         today.peakRSSBytes = max(today.peakRSSBytes, snapshot.rssBytes)
         today.maxProcesses = max(today.maxProcesses, snapshot.totalProcesses)
         live = snapshot
+        // Największy konsument na górze — jedyny porządek, w którym lista
+        // odpowiada na pytanie „co wyłączyć najpierw".
+        tracked = list.sorted { $0.rssBytes > $1.rssBytes }
         rolloverIfNeeded()
+    }
+
+    private func entry(_ w: ProcWindow, kind: TrackedProcess.Kind, rss: UInt64) -> TrackedProcess {
+        let label = labels[w.meta.pid] ?? {
+            let fresh = Labels(title: Titles.short(for: w.meta), source: Titles.source(for: w.meta))
+            labels[w.meta.pid] = fresh
+            return fresh
+        }()
+        return TrackedProcess(
+            pid: w.meta.pid,
+            title: label.title,
+            kind: kind,
+            rssBytes: rss,
+            cpuPercent: w.recentCPUPercent,
+            source: label.source,
+            startedAt: w.meta.startedAt,
+            descendants: w.descendants.count,
+            subtreeBytes: w.subtreeRSS
+        )
     }
 
     func recordDiskCleanup(freed: UInt64) {

@@ -91,6 +91,28 @@
 "proc.more" = "Więcej";
 "proc.less" = "Mniej";
 "proc.ignore" = "Ignoruj ten proces";
+"proc.tracked" = "Śledzone";
+"proc.tracked.summary" = "%d procesów · %@";
+"proc.kind.cli" = "sesja CLI";
+"proc.kind.desktop" = "aplikacja desktopowa";
+"proc.kind.helper" = "proces pomocniczy";
+"proc.kind.descendant" = "potomek";
+"proc.kind.unattributed" = "nieprzypisana sierota";
+"proc.kill.ask" = "Ubij…";
+
+/* --- potwierdzenie ubicia --- */
+"kill.confirm.title" = "Ubić %@?";
+"kill.confirm.subject" = "PID %d · %@";
+"kill.confirm.tree" = "Ubija %d procesów — całe poddrzewo, %@";
+"kill.confirm.single" = "Ubija 1 proces, %@";
+"kill.confirm.signals" = "Najpierw SIGTERM, po 5 s SIGKILL. SIGKILL jest nieprzechwytywalny, więc żadne sprzątanie się nie wykona.";
+"kill.confirm.guard" = "Przerywa, jeśli PID nie należy już do tego procesu.";
+"kill.confirm.action" = "Ubij";
+"kill.warn.cli" = "To żywa sesja agenta (%@). Ubicie przerwie to, co robi w tej chwili.";
+"kill.warn.desktop" = "To aplikacja Claude. Zamknie się razem ze wszystkimi otwartymi oknami.";
+"kill.warn.helper" = "Proces pomocniczy — aplikacja, do której należy, może go wznowić albo zacząć działać wadliwie bez niego.";
+"kill.warn.respawn" = "Sesja, która go uruchomiła (%@), nadal działa i może uruchomić go ponownie.";
+"kill.warn.unattributed" = "Stray nie widział, kto to uruchomił. Pochodzenie nieznane.";
 
 /* --- dysk --- */
 "disk.category.agentData" = "Dane agentów";

@@ -2,7 +2,11 @@ import SwiftUI
 
 /// Ekran potwierdzenia. Świadomie gadatliwy: to jedyne miejsce w aplikacji,
 /// gdzie kliknięcie robi coś, czego nie da się cofnąć restartem.
-struct DeleteConfirmSheet: View {
+///
+/// KARTA, nie `.sheet` — i to nie jest kwestia gustu. `MenuBarExtra(.window)` zamyka
+/// swój panel, gdy ten przestaje być oknem kluczowym, a arkusz mu ten klucz odbiera.
+/// Efekt: „Anuluj" wyglądało jak wyjście z aplikacji. Pokazuje ją `ModalLayer`.
+struct DeleteConfirmCard: View {
     let items: [DiskItem]
     @ObservedObject var engine: Engine
     let dismiss: () -> Void

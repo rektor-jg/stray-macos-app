@@ -9,6 +9,7 @@ final class Engine: ObservableObject {
     static let shared = Engine()
 
     @Published private(set) var findings: [Finding] = []
+    @Published private(set) var tracked: [TrackedProcess] = []
     @Published private(set) var selfCostMillis: Double = 0
     @Published private(set) var trackedCount: Int = 0
     @Published private(set) var lastTick: Date?
@@ -27,6 +28,27 @@ final class Engine: ObservableObject {
     private var config = DetectorConfig.default
     private var timer: Timer?
     private let queue = DispatchQueue(label: "app.stray.sampler", qos: .utility)
+
+    /// Osobna kolejka na akcje, które BLOKUJĄ wątek na sekundy.
+    ///
+    /// `ProcessActions.terminate` czeka do 5 s na KAŻDY proces z osobna (SIGTERM,
+    /// potem eskalacja do SIGKILL), a `sample` uruchamia zewnętrzny program na 2 s.
+    /// Na kolejce samplera — jednej, szeregowej — oznaczało to zamrożenie próbkowania
+    /// na czas całej akcji: ubicie aplikacji desktopowej z ośmioma procesami
+    /// pomocniczymi to do 45 s bez ani jednej próbki, z zegarem w UI stojącym w miejscu.
+    ///
+    /// Księga zostaje na kolejce samplera. Jej jednowątkowość jest jedynym, co czyni
+    /// dostęp do niej bezpiecznym, więc zapis wraca tam skokiem, a nie razem z akcją.
+    private let actions = DispatchQueue(label: "app.stray.actions", qos: .userInitiated)
+
+    /// Śledzone procesy BEZ tych, które są już wyżej jako znalezisko.
+    ///
+    /// Ten sam proces w dwóch sekcjach jednego ekranu czyta się jak dwa problemy,
+    /// a znalezisko mówi o nim wszystko, co mówi wiersz listy, i jeszcze dlaczego.
+    var trackedOther: [TrackedProcess] {
+        let flagged = Set(findings.map(\.pid))
+        return tracked.filter { !flagged.contains($0.pid) }
+    }
 
     var criticalCount: Int { findings.filter { $0.severity == .critical }.count }
     var warningCount: Int { findings.filter { $0.severity == .warning }.count }
@@ -92,6 +114,7 @@ final class Engine: ObservableObject {
             self.ledger.record(windows: windows)
             let cost = self.sampler.selfCPUPercent
             let tracked = self.sampler.trackedCount
+            let trackedList = self.ledger.tracked
             let live = self.ledger.live
             let today = self.ledger.today
             let week = self.ledger.weekCPUHours
@@ -99,6 +122,7 @@ final class Engine: ObservableObject {
                 self.findings = self.policy.filter(raw)
                 self.selfCostMillis = cost
                 self.trackedCount = tracked
+                self.tracked = trackedList
                 self.live = live
                 self.today = today
                 self.weekCPUHours = week
@@ -120,14 +144,36 @@ final class Engine: ObservableObject {
         let pid = finding.pid
         let reclaimed = finding.reclaimBytes
         let started = finding.startedAt
-        queue.async { [weak self] in
+        actions.async { [weak self] in
             let killed = ProcessActions.terminateTree(pid: pid, expectedStart: started)
-            if killed > 0 { self?.ledger.recordKill(reclaimed: reclaimed) }
+            guard let self, killed > 0 else { return }
+            self.queue.async { self.ledger.recordKill(reclaimed: reclaimed) }
             Task { @MainActor in
-                if killed > 0 {
-                    self?.policy.forget(pid: pid)
-                    self?.findings.removeAll { $0.pid == pid }
-                }
+                self.policy.forget(pid: pid)
+                self.findings.removeAll { $0.pid == pid }
+            }
+        }
+    }
+
+    /// Ubicie procesu z listy śledzonych — ta sama ścieżka co dla znalezisk,
+    /// ze strażnikiem recyklingu PID-u i ubiciem całego poddrzewa.
+    ///
+    /// Różnica jest wyłącznie w tym, KTO tu trafia: na liście śledzonych stoją procesy,
+    /// z którymi wszystko jest w porządku, więc UI nie wolno tego wywołać bez ekranu
+    /// potwierdzenia. Advisor nadal nigdy nie DORADZA ubicia agenta — użytkownik może
+    /// to zrobić świadomie, ale musi najpierw przeczytać, co zniknie.
+    func kill(_ process: TrackedProcess) {
+        let pid = process.pid
+        let reclaimed = process.subtreeBytes
+        let started = process.startedAt
+        actions.async { [weak self] in
+            let killed = ProcessActions.terminateTree(pid: pid, expectedStart: started)
+            guard let self, killed > 0 else { return }
+            self.queue.async { self.ledger.recordKill(reclaimed: reclaimed) }
+            Task { @MainActor in
+                self.policy.forget(pid: pid)
+                self.tracked.removeAll { $0.pid == pid }
+                self.findings.removeAll { $0.pid == pid }
             }
         }
     }
@@ -188,7 +234,7 @@ final class Engine: ObservableObject {
 
     /// Buduje raport i wkłada do schowka. Dla D1 dokłada stos z `sample`.
     func copyReport(_ finding: Finding) {
-        queue.async {
+        actions.async {
             let stack = finding.detector == .spinner
                 ? ProcessActions.sampleStack(pid: finding.pid)
                 : nil

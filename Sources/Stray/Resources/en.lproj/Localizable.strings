@@ -91,6 +91,28 @@
 "proc.more" = "More";
 "proc.less" = "Less";
 "proc.ignore" = "Ignore this process";
+"proc.tracked" = "Tracked";
+"proc.tracked.summary" = "%d processes · %@";
+"proc.kind.cli" = "CLI session";
+"proc.kind.desktop" = "desktop app";
+"proc.kind.helper" = "helper";
+"proc.kind.descendant" = "descendant";
+"proc.kind.unattributed" = "unattributed orphan";
+"proc.kill.ask" = "Kill…";
+
+/* --- potwierdzenie ubicia --- */
+"kill.confirm.title" = "Kill %@?";
+"kill.confirm.subject" = "PID %d · %@";
+"kill.confirm.tree" = "Kills %d processes — the whole subtree, %@";
+"kill.confirm.single" = "Kills 1 process, %@";
+"kill.confirm.signals" = "SIGTERM first, SIGKILL after 5 s. SIGKILL cannot be caught, so no cleanup handler runs.";
+"kill.confirm.guard" = "Aborts if the PID no longer belongs to this process.";
+"kill.confirm.action" = "Kill";
+"kill.warn.cli" = "This is a live agent session (%@). Killing it interrupts whatever it is doing right now.";
+"kill.warn.desktop" = "This is the Claude desktop app. It closes along with every open window.";
+"kill.warn.helper" = "Helper process — the app that owns it may restart it or misbehave without it.";
+"kill.warn.respawn" = "The session that started it (%@) is still running and may start it again.";
+"kill.warn.unattributed" = "Stray never saw who started this. Its origin is unknown.";
 
 /* --- dysk --- */
 "disk.category.agentData" = "Agent data";

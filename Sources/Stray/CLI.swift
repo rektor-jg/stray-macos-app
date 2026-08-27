@@ -116,12 +116,17 @@ enum CLI {
 
     static func scan(seconds: Int = 12) {
         let sampler = Sampler()
+        // Księga jest tu tylko po to, żeby dostać listę śledzonych procesów tą samą
+        // klasyfikacją, której używa GUI. Nic nie zapisuje: 4 takty to za mało,
+        // by `record` sięgnęło po `save()`.
+        let ledger = FootprintLedger()
         let detectors: [Detector] = [SpinnerDetector(), OrphanDetector(), LeakDetector()]
         // Detektory potrzebują okna czasowego, nie pojedynczej próbki — zbieramy kilka.
         var windows: [ProcWindow] = []
         let ticks = max(2, seconds / Int(Sampler.interval))
         for i in 0..<ticks {
             windows = sampler.tick()
+            ledger.record(windows: windows)
             FileHandle.standardError.write(
                 "\rpróbka \(i + 1)/\(ticks)  (\(String(format: "%.1f", sampler.lastScanMillis)) ms, \(sampler.trackedCount) procesów)   "
                     .data(using: .utf8)!)
@@ -141,6 +146,7 @@ enum CLI {
 
         guard !findings.isEmpty else {
             print("Czysto — nic nie znaleziono wśród \(sampler.trackedCount) procesów.")
+            printTracked(ledger.tracked)
             return
         }
 
@@ -170,7 +176,23 @@ enum CLI {
         print(String(format: "Razem: %d znalezisk, do odzyskania %.0f MB", findings.count, mb))
         // CPU zmierzone przez rusage na samym sobie; czas zegarowy podany osobno,
         // bo to inna wielkość i mylenie ich było błędem poprzedniej wersji.
+        printTracked(ledger.tracked.filter { p in !findings.contains { $0.pid == p.pid } })
         print(String(format: "Koszt własny: %.3f%% CPU (zmierzone), takt %.1f ms zegarowo, zimny start %.0f ms",
                      sampler.selfCPUPercent, sampler.medianScanMillis, sampler.coldStartMillis))
+    }
+
+    /// Lista żywych procesów AI — ta sama treść, którą zakładka „Procesy" pokazuje
+    /// pod znaleziskami. Bez niej „Czysto" nie dawało się odróżnić od zepsutego skanera.
+    private static func printTracked(_ tracked: [TrackedProcess]) {
+        guard !tracked.isEmpty else { return }
+        let total = tracked.reduce(UInt64(0)) { $0 + $1.rssBytes }
+        print("\n── \(L("proc.tracked").uppercased())  ·  \(L("proc.tracked.summary", tracked.count, byteString(total)))")
+        for p in tracked {
+            let cpu = p.cpuPercent >= 1
+                ? String(format: "%4.0f%%", p.cpuPercent)
+                : (p.cpuPercent > 0.05 ? String(format: "%4.1f%%", p.cpuPercent) : "   0%")
+            let origin = p.source.map { "\(p.kind.label) · \($0.label)" } ?? p.kind.label
+            print("   \(pad(p.title, 26)) PID \(pad(String(p.pid), 7))\(pad(byteString(p.rssBytes), 9))\(cpu)  \(origin)")
+        }
     }
 }

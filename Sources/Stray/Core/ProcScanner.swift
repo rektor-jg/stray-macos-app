@@ -7,6 +7,38 @@ import Foundation
 /// Procesy agentów są zawsze user-owned, więc nic przez to nie tracimy.
 enum ProcScanner {
 
+    /// Przelicznik jednostek czasu procesora — jedyne miejsce, w którym powstaje
+    /// „nanosekunda CPU" w tym programie.
+    ///
+    /// `pti_total_user` i `pti_total_system` NIE są w nanosekundach. Są w jednostkach
+    /// mach absolute time. Na Intelu jedna jednostka to dokładnie 1 ns i różnicy nie
+    /// widać — na Apple Silicon to 125/3 ns, czyli ≈ 41,67 ns.
+    ///
+    /// Traktowanie ich jak nanosekund zaniżało KAŻDY odczyt CPU 41,67 raza. Zmierzone:
+    /// proces palący 100% rdzenia (`ps` pokazywał 98,3%) raportował tu 2,4%. Skutki
+    /// sięgały znacznie dalej niż jedna kolumna w interfejsie:
+    ///
+    ///   · D1 (Spinner) ma próg 70% i wymaga JEDNEGO wątku, czyli najwyżej 100%
+    ///     rzeczywistego CPU. Po podzieleniu przez 41,67 maksimum wynosiło 2,4%.
+    ///     Detektor nie miał prawa odezwać się ani razu na żadnym Maku z serii M.
+    ///   · Filtr kandydatów (próg 15%) odsiewał wszystko, co pali procesor,
+    ///     więc do detektorów w ogóle nie docierały właściwe procesy.
+    ///   · „Czas CPU dziś/tydzień" w księdze śladu był zaniżony 41,67 raza.
+    ///   · Koszt własny w stopce — ten, którym program chwali się jako dowodem
+    ///     uczciwości — też.
+    private static let timebase: (numer: UInt64, denom: UInt64) = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        // Zabezpieczenie przed dzieleniem przez zero, gdyby wywołanie zawiodło.
+        guard info.denom != 0, info.numer != 0 else { return (1, 1) }
+        return (UInt64(info.numer), UInt64(info.denom))
+    }()
+
+    static func machToNanos(_ ticks: UInt64) -> UInt64 {
+        ticks / timebase.denom &* timebase.numer
+            &+ (ticks % timebase.denom) &* timebase.numer / timebase.denom
+    }
+
     // Stałe z libproc.h — nie importują się do Swifta jako symbole.
     private static let PROC_ALL_PIDS: UInt32 = 1
     private static let PROC_PIDTASKALLINFO: Int32 = 2
@@ -62,8 +94,8 @@ enum ProcScanner {
             at: now,
             ppid: Int32(bitPattern: t.pbsd.pbi_ppid),
             threads: t.ptinfo.pti_threadnum,
-            cpuNanos: UInt64(bitPattern: Int64(t.ptinfo.pti_total_user))
-                    &+ UInt64(bitPattern: Int64(t.ptinfo.pti_total_system)),
+            cpuNanos: machToNanos(UInt64(bitPattern: Int64(t.ptinfo.pti_total_user))
+                                &+ UInt64(bitPattern: Int64(t.ptinfo.pti_total_system))),
             rss: UInt64(bitPattern: Int64(t.ptinfo.pti_resident_size)),
             diskRead: ru?.ri_diskio_bytesread ?? 0,
             diskWritten: ru?.ri_diskio_byteswritten ?? 0,

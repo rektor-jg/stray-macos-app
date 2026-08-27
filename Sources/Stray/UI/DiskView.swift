@@ -3,7 +3,8 @@ import SwiftUI
 struct DiskView: View {
     @ObservedObject var engine: Engine
     @State private var showOnlyReclaimable = false
-    @State private var pendingDeletion: [DiskItem]?
+    /// Potwierdzenie żyje w `RootView`, nad całym popoverem — patrz `ModalLayer`.
+    @Binding var pendingDeletion: [DiskItem]?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -100,12 +101,6 @@ struct DiskView: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
         }
-        .sheet(item: Binding(
-            get: { pendingDeletion.map { DeletionRequest(items: $0) } },
-            set: { if $0 == nil { pendingDeletion = nil } }
-        )) { request in
-            DeleteConfirmSheet(items: request.items, engine: engine) { pendingDeletion = nil }
-        }
     }
 
     /// Dla scratchpadów liczymy tylko te podkatalogi, które faktycznie znikną —
@@ -123,11 +118,6 @@ struct DiskView: View {
         case .nodeModules:  return .purple
         }
     }
-}
-
-struct DeletionRequest: Identifiable {
-    let items: [DiskItem]
-    var id: String { items.map(\.path).joined() }
 }
 
 struct DiskItemRow: View {

@@ -18,10 +18,23 @@ enum ProcessActions {
         let targets = subtree(of: pid)
         var killed = 0
         // od liści do korzenia — inaczej rodzic zdąży osierocić dzieci
-        for target in targets.reversed() where terminate(pid: target, graceSeconds: graceSeconds) {
+        for target in targets.reversed()
+        where terminate(pid: target.pid, expectedStart: target.startedAt,
+                        graceSeconds: graceSeconds) {
             killed += 1
         }
         return killed
+    }
+
+    /// Cel ubicia: numer PID RAZEM z czasem startu, który go jednoznacznie identyfikuje.
+    ///
+    /// Sam PID nie jest adresem. Między zbudowaniem drzewa a sygnałem do ostatniego
+    /// liścia mija do `graceSeconds` × liczba procesów — przy kilkunastu procesach
+    /// kilkadziesiąt sekund. Jądro może w tym czasie nadać zwolniony numer
+    /// czemuś zupełnie innemu.
+    struct Target: Sendable, Equatable {
+        let pid: Int32
+        let startedAt: Date
     }
 
     /// Czy proces o tym PID-zie to nadal ten sam proces, który widzieliśmy przy skanie.
@@ -31,32 +44,51 @@ enum ProcessActions {
     }
 
     /// Korzeń + wszyscy potomkowie, w kolejności od korzenia w dół.
-    static func subtree(of root: Int32) -> [Int32] {
+    ///
+    /// Czas startu bierzemy tu za darmo — `sample` i tak jest wołane dla każdego PID-u,
+    /// żeby odczytać `ppid`. Bez niego lista celów byłaby listą samych numerów,
+    /// a numer bez czasu startu nie identyfikuje procesu.
+    static func subtree(of root: Int32) -> [Target] {
         var children: [Int32: [Int32]] = [:]
+        var startedAt: [Int32: Date] = [:]
         for pid in ProcScanner.listPIDs() {
-            guard let (metrics, _, _, _, _) = ProcScanner.sample(pid, at: Date()) else { continue }
+            guard let (metrics, _, _, _, started) = ProcScanner.sample(pid, at: Date())
+            else { continue }
             children[metrics.ppid, default: []].append(pid)
+            startedAt[pid] = started
         }
-        var result: [Int32] = [root]
+        var order: [Int32] = [root]
         var frontier = children[root] ?? []
         var depth = 0
         while !frontier.isEmpty && depth < 12 {
-            result.append(contentsOf: frontier)
+            order.append(contentsOf: frontier)
             frontier = frontier.flatMap { children[$0] ?? [] }
             depth += 1
         }
-        return result
+        // Proces, którego nie udało się spróbkować, wypada z listy: skoro nie da się
+        // odczytać jego czasu startu, nie da się go bezpiecznie zaadresować.
+        return order.compactMap { pid in startedAt[pid].map { Target(pid: pid, startedAt: $0) } }
     }
 
     /// Grzecznie, potem stanowczo. Działa bez roota na procesach własnego UID.
+    ///
+    /// Czas startu sprawdzamy PRZED KAŻDYM sygnałem, nie raz na całe drzewo.
+    /// Drugie sprawdzenie, tuż przed SIGKILL, pilnuje najostrzejszego przypadku:
+    /// cel umarł sekundę po SIGTERM, a pod jego numerem stoi już czyjś nowy proces.
+    /// Pętla niżej pyta tylko „czy ten numer żyje" — na numerze po recyklingu
+    /// odpowiedź brzmi „tak", i bez tej bramki SIGKILL poleciałby w postronnego.
     @discardableResult
-    static func terminate(pid: Int32, graceSeconds: TimeInterval = 5.0) -> Bool {
+    static func terminate(pid: Int32, expectedStart: Date? = nil,
+                          graceSeconds: TimeInterval = 5.0) -> Bool {
+        if let expectedStart, !startMatches(pid: pid, expected: expectedStart) { return false }
         guard kill(pid, SIGTERM) == 0 else { return false }
         let deadline = Date().addingTimeInterval(graceSeconds)
         while Date() < deadline {
             if kill(pid, 0) != 0 { return true }   // już nie żyje
             usleep(200_000)
         }
+        // Nasz cel zniknął, a numer przejął ktoś inny — zadanie wykonane, sygnału nie ma.
+        if let expectedStart, !startMatches(pid: pid, expected: expectedStart) { return true }
         return kill(pid, SIGKILL) == 0
     }
 

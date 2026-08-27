@@ -111,6 +111,22 @@ struct ProcWindow: Sendable {
         return dCPU / (span * 1_000_000_000) * 100
     }
 
+    /// Zużycie CPU z DWÓCH OSTATNICH próbek — „teraz", nie średnia z okna.
+    ///
+    /// `cpuPercent` uśrednia po całym oknie, a okno ma do 6 minut (120 próbek × 3 s),
+    /// bo detektory pytają „czy to pali procesor OD DAWNA". Lista śledzonych pyta
+    /// o coś przeciwnego: „co zżera CPU W TEJ CHWILI". Proces, który przez 10 sekund
+    /// trzymał 100%, w średniej z sześciu minut ma 3% — czyli w kolumnie widać zero
+    /// dokładnie wtedy, gdy dzieje się coś ciekawego.
+    var recentCPUPercent: Double {
+        guard samples.count >= 2 else { return cpuPercent }
+        let a = samples[samples.count - 2]
+        let b = samples[samples.count - 1]
+        let elapsed = b.at.timeIntervalSince(a.at)
+        guard elapsed > 0, b.cpuNanos >= a.cpuNanos else { return 0 }
+        return Double(b.cpuNanos - a.cpuNanos) / (elapsed * 1_000_000_000) * 100
+    }
+
     var deltaDiskBytes: UInt64 {
         guard let a = oldest, let b = latest else { return 0 }
         return (b.diskRead &- a.diskRead) &+ (b.diskWritten &- a.diskWritten)

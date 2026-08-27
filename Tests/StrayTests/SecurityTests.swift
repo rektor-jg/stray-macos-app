@@ -126,6 +126,61 @@ final class SecurityTests: XCTestCase {
         XCTAssertTrue(ProcessActions.startMatches(pid: me, expected: started))
     }
 
+    /// ZNALEZISKO: strażnik recyklingu PID-u działał TYLKO na korzeniu drzewa i TYLKO raz,
+    /// na wejściu. Potomkowie nie byli sprawdzani wcale, a SIGKILL leciał 5 s po SIGTERM
+    /// bez ponownego sprawdzenia — czyli w numer, który mógł już należeć do kogoś innego.
+    /// Ubicie poddrzewa trwa do 5 s na proces, więc to okno jest realne, nie teoretyczne.
+    func testEveryTargetCarriesItsStartTime() {
+        let targets = ProcessActions.subtree(of: getpid())
+        XCTAssertFalse(targets.isEmpty, "własny proces musi być w swoim poddrzewie")
+        guard let (_, _, _, _, started) = ProcScanner.sample(getpid(), at: Date()) else {
+            return XCTFail("nie da się odczytać własnego procesu")
+        }
+        guard let me = targets.first(where: { $0.pid == getpid() }) else {
+            return XCTFail("korzeń musi być na liście celów")
+        }
+        XCTAssertEqual(me.startedAt.timeIntervalSince1970, started.timeIntervalSince1970,
+                       accuracy: 1.0,
+                       "każdy cel musi nieść czas startu — sam numer nie jest adresem")
+    }
+
+    /// Sygnał nie ma prawa wyjść, jeśli czas startu się nie zgadza — także dla
+    /// pojedynczego procesu, nie tylko przez `terminateTree`.
+    func testTerminateRefusesMismatchedStartTime() {
+        XCTAssertFalse(
+            ProcessActions.terminate(pid: getpid(),
+                                     expectedStart: Date(timeIntervalSince1970: 0),
+                                     graceSeconds: 0.1),
+            "niezgodny czas startu musi zatrzymać sygnał, zanim zostanie wysłany")
+    }
+
+    /// Dowód, że przy całej tej ostrożności ubijanie NADAL UBIJA — i to całe drzewo.
+    ///
+    /// Test buduje prawdziwe poddrzewo (`sh` → `sleep`), więc dotyka jądra, a nie atrapy.
+    /// Jest bezpieczny: procesy są własne, świeżo utworzone i nic poza nim ich nie zna.
+    func testTerminateTreeKillsRootAndChild() throws {
+        let sh = Process()
+        sh.executableURL = URL(fileURLWithPath: "/bin/sh")
+        sh.arguments = ["-c", "/bin/sleep 30 & /bin/sleep 30"]
+        try sh.run()
+        let root = sh.processIdentifier
+        defer { if ProcessActions.isAlive(root) { kill(root, SIGKILL) } }
+
+        // chwila na to, żeby dziecko zdążyło powstać
+        Thread.sleep(forTimeInterval: 0.5)
+
+        guard let (_, _, _, _, started) = ProcScanner.sample(root, at: Date()) else {
+            return XCTFail("nie da się odczytać świeżo uruchomionego procesu")
+        }
+        XCTAssertGreaterThanOrEqual(ProcessActions.subtree(of: root).count, 2,
+                                    "poddrzewo musi objąć powłokę i jej dziecko")
+
+        let killed = ProcessActions.terminateTree(pid: root, expectedStart: started,
+                                                  graceSeconds: 2.0)
+        XCTAssertGreaterThanOrEqual(killed, 2, "ubite ma być całe drzewo, nie sam korzeń")
+        XCTAssertFalse(ProcessActions.isAlive(root), "korzeń musi zniknąć")
+    }
+
     /// ZNALEZISKO: dopasowanie nazwy agenta szło po przedrostku, więc usługa systemowa
     /// Apple `CursorUIViewService` (od kursora tekstowego, nie od edytora Cursor)
     /// była liczona jako proces AI i zawyżała ślad.
