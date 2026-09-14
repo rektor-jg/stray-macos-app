@@ -4,7 +4,16 @@
 
 Activity Monitor tells you *something* is eating your CPU. Stray tells you **whose it is, whether it is still doing anything useful, and whether it is safe to kill.**
 
-<sub>Swift 6 · SwiftUI · macOS 14+ · no sandbox, no root, no telemetry</sub>
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platform: macOS 14+](https://img.shields.io/badge/platform-macOS%2014%2B-black)
+![Swift 6 toolchain](https://img.shields.io/badge/Swift-6%20toolchain-orange)
+![No telemetry](https://img.shields.io/badge/telemetry-none-brightgreen)
+
+<sub>Swift 6 toolchain · SwiftUI · macOS 14+ · no sandbox, no root, no telemetry</sub>
+
+---
+
+**Contents** — [The problem](#the-problem) · [Why this happens](#why-this-happens--it-is-not-a-bug) · [What it does](#what-it-does) · [Stuck has a signature](#the-core-insight-stuck-has-a-signature) · [Attribution](#attribution-how-we-know-it-is-ai) · [Architecture](#architecture) · [Performance](#performance) · [Deleting safely](#deleting-things-safely) · [Install](#install) · [Privacy](#privacy-and-permissions) · [Status](#status) · [Contributing](#contributing)
 
 ---
 
@@ -202,7 +211,7 @@ Four decisions everything else follows from:
 
 **The subtree is the unit, not the process.** `npm exec next dev` is really `npm → node → next-server`, where the top process holds 56 MB and its grandchild holds 531 MB and owns the port. Measuring only the root understated memory tenfold — and killing only the root would have orphaned the children further. `terminateTree` works from the leaves up.
 
-**Detectors are pure functions.** No system access, no state: they take an observation window and return a finding or nothing. That is why 50 tests run in 0.02 seconds. Socket probing is injected rather than called directly — when it was not, a test with a made-up PID hit a real process on the machine and failed for reasons that had nothing to do with the code under test.
+**Detectors are pure functions.** No system access, no state: they take an observation window and return a finding or nothing. That is why the 26 detector and ring-buffer tests run in 0.02 seconds. Socket probing is injected rather than called directly — when it was not, a test with a made-up PID hit a real process on the machine and failed for reasons that had nothing to do with the code under test.
 
 **Disk is a different model entirely.** `du` on a 25 GB directory takes seconds, so the disk layer runs on demand and once a day, cached — never in the sampling loop.
 
@@ -224,8 +233,10 @@ reports about itself:
 A tool for catching resource hogs has to publish its own bill, so the popover footer
 shows Stray's current CPU usage at all times.
 
-> **This number has been wrong twice, in opposite directions, and the second time was
-> far worse.** An early version wrapped a wall-clock stopwatch around the scan and
+<details>
+<summary><b>This number has been wrong twice, in opposite directions, and the second time was far worse</b> — three bugs of the same class, and one fix that was measured and thrown away</summary>
+
+> An early version wrapped a wall-clock stopwatch around the scan and
 > overstated its cost by 10×. The fix — measuring CPU time via `proc_pid_rusage`,
 > the same way every other process is measured — was correct in principle and wrong
 > in practice, because `pti_total_user` and `pti_total_system` are **not nanoseconds**.
@@ -261,6 +272,8 @@ shows Stray's current CPU usage at all times.
 > to fill, and that, not the popover, explained the gap. A three-way A/B showed the gate
 > was worth 0.53% → 0.54%, i.e. nothing, so it was removed rather than kept for the story.
 
+</details>
+
 ---
 
 ## Deleting things safely
@@ -285,7 +298,7 @@ So only subdirectories untouched for 24 hours are removed, and the button promis
     456 MB skipped — sessions touched in the last 24 h
 ```
 
-`stray --clean` performs a dry run and deletes nothing. Deletion exists only in the GUI, where the confirmation screen is: a tool that removes gigabytes behind a single terminal flag will eventually do it to someone by accident.
+`Stray --clean` performs a dry run and deletes nothing. Deletion exists only in the GUI, where the confirmation screen is: a tool that removes gigabytes behind a single terminal flag will eventually do it to someone by accident.
 
 ---
 
@@ -316,7 +329,7 @@ Stray --clean       # dry run: what a cleanup would remove (deletes nothing)
 ### Tests
 
 ```bash
-swift test          # 59 tests, ~1.4 s
+swift test          # 76 tests, ~1.7 s
 ```
 
 ---
@@ -374,6 +387,28 @@ The design notes are in Polish, written as the project was built:
 - [`docs/PROJEKT.md`](docs/PROJEKT.md) — full design: detectors, thresholds, false-alarm handling, UI, architecture decisions, and what each round of testing against a live system changed
 - [`docs/case-study-2026-08-18.md`](docs/case-study-2026-08-18.md) — the original incident with raw commands and output
 - [`docs/DYSTRYBUCJA.md`](docs/DYSTRYBUCJA.md) — signing, notarization, and why the App Store is out
+
+---
+
+## Contributing
+
+Issues and pull requests are welcome, and the useful ones here are usually **observations, not code**: a process an agent left behind that Stray failed to attribute, a detector that fired on something healthy, or an agent runtime whose environment markers are not yet recognised.
+
+What makes a report actionable:
+
+```bash
+ps -o pid,ppid,tty,etime,rss,comm -p <PID>   # PPID, controlling TTY, age
+Stray --scan                                  # what Stray sees, if anything
+```
+
+Before opening a PR: `swift test` has to stay green, detectors stay pure functions with no
+system access (a detector that cannot be tested without a live machine will not be merged),
+and anything that deletes or kills goes through the existing confirmation path — see
+[Deleting things safely](#deleting-things-safely). Design notes, including thresholds and
+what each round of live testing changed, are in [`docs/PROJEKT.md`](docs/PROJEKT.md).
+
+Bug reports about false positives are more valuable than feature requests. A tool that
+cries wolf about a healthy build is worse than no tool.
 
 ---
 
