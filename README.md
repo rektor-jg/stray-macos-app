@@ -312,7 +312,17 @@ So only subdirectories untouched for 24 hours are removed, and the button promis
 
 ## Install
 
-No release build is published yet. Build from source:
+### Download
+
+Get the DMG from [Releases](https://github.com/rektor-jg/stray-macos-app/releases/latest), open it and drag Stray to Applications.
+
+The build is not notarized yet (that needs a Developer ID certificate), so macOS blocks the first launch. Try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Or in Terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Stray.app
+```
+
+### Build from source
 
 ```bash
 git clone https://github.com/rektor-jg/stray-macos-app
@@ -377,14 +387,14 @@ English and Polish. There is no language switcher, because macOS picks from the 
 
 ## Status
 
-Working, in daily use on the machine it was written on. Not yet signed for distribution.
+Working, in daily use on the machine it was written on. The DMG on Releases is ad-hoc signed, not notarized yet.
 
 | | |
 |---|---|
 | Detectors | Stuck, Orphan, Leak — implemented |
 | Disk layer | dead artifacts, caches, `node_modules` — implemented |
 | Deletion | per item and in bulk, Trash by default — implemented |
-| Signed release | needs a Developer ID certificate — see [`docs/DYSTRYBUCJA.md`](docs/DYSTRYBUCJA.md) |
+| Notarized release | ad-hoc DMG on Releases now; notarization needs a Developer ID certificate — see [`docs/DYSTRYBUCJA.md`](docs/DYSTRYBUCJA.md) |
 | Planned | duplicate dev-server herds, dead ports by traffic rather than connection count, disk-write burn |
 
 ### Non-goals
