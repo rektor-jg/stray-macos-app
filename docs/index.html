@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Stray: find what AI coding agents leave behind on your Mac</title>
+<meta name="description" content="Stray is a free, open-source menu bar app for macOS. It finds stuck scripts, forgotten dev servers, memory leaks and disk leftovers from AI coding agents, and tells you which session left them.">
+<link rel="canonical" href="https://rektor-jg.github.io/stray-macos-app/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Stray: your AI coding agent finished. Its processes didn't.">
+<meta property="og:description" content="A free macOS menu bar app that finds what AI coding agents leave behind: stuck scripts, forgotten dev servers, memory leaks and disk junk.">
+<meta property="og:url" content="https://rektor-jg.github.io/stray-macos-app/">
+<meta property="og:image" content="https://rektor-jg.github.io/stray-macos-app/media/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:creator" content="@itsjacobmtn">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%276 7 53 49%27 fill=%27%23ff5f57%27%3E%3Cellipse cx=%2725%27 cy=%2714.5%27 rx=%276.5%27 ry=%277%27/%3E%3Cellipse cx=%2740%27 cy=%2714.5%27 rx=%276.5%27 ry=%277%27/%3E%3Cellipse cx=%2713%27 cy=%2726.5%27 rx=%276.5%27 ry=%277%27/%3E%3Cellipse cx=%2752%27 cy=%2726.5%27 rx=%276.5%27 ry=%277%27/%3E%3Cellipse cx=%2732.5%27 cy=%2744%27 rx=%2715%27 ry=%2711.5%27/%3E%3C/svg%3E">
+<link rel="preload" as="image" href="media/stray-demo-poster.jpg" fetchpriority="high">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #070d18;
+  --bg-2: #0b1322;
+  --line: #1a2740;
+  --line-2: #24334f;
+  --text: #e8edf6;
+  --muted: #95a3ba;
+  --faint: #5d6b84;
+  --paw: #ff5f57;
+  --paw-hover: #ff7a73;
+  --paw-ink: #200806;
+  --amber: #ffb35c;
+  --red: #ff453a;
+  --orange: #ff9f0a;
+  --green: #30d158;
+  --max: 1120px;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  accent-color: var(--paw);
+  scrollbar-color: #33435f var(--bg);
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--text); text-decoration-color: var(--paw); text-underline-offset: 3px; }
+a:hover { color: var(--paw-hover); }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--paw); outline-offset: 3px; border-radius: 8px; }
+code, pre, .mono { font-family: var(--mono); }
+code { font-size: .9em; color: var(--text); }
+.wrap { max-width: var(--max); margin: 0 auto; padding: 0 24px; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 16px; top: 16px; background: var(--bg-2); padding: 8px 12px; z-index: 10; }
+.paw { fill: var(--paw); }
+
+/* top bar */
+header.top { border-bottom: 1px solid var(--line); background: rgb(7 13 24 / .85); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 5; }
+header.top .wrap { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--text); text-decoration: none; }
+.brand svg { width: 24px; height: 22px; }
+nav.top a { color: var(--muted); text-decoration: none; margin-left: 22px; font-size: 15px; }
+nav.top a:hover { color: var(--text); }
+
+/* hero */
+.hero { position: relative; overflow: hidden; padding: 72px 0 40px; text-align: center; }
+.hero::before {
+  content: ""; position: absolute; inset: -20% 0 auto 50%; width: 900px; height: 600px; translate: -50% 0;
+  background: radial-gradient(closest-side, rgb(255 95 87 / .13), transparent 70%), radial-gradient(closest-side, rgb(255 179 92 / .08), transparent 75%);
+  pointer-events: none;
+}
+h1 { font-size: clamp(36px, 6vw, 64px); line-height: 1.05; letter-spacing: -0.03em; margin: 8px auto 18px; max-width: 18ch; text-wrap: balance; }
+h1 .dim { color: var(--muted); display: block; }
+.lede { color: var(--muted); font-size: clamp(17px, 2.1vw, 20px); max-width: 640px; margin: 0 auto 30px; text-wrap: pretty; }
+.cta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+.btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 24px; border-radius: 12px; font-weight: 650; font-size: 17px; text-decoration: none; transition: transform .15s ease, background-color .15s ease; }
+.btn:hover { transform: translateY(-1px); }
+.btn.primary { background: var(--paw); color: var(--paw-ink); box-shadow: 0 10px 34px rgb(255 95 87 / .28); }
+.btn.primary:hover { background: var(--paw-hover); color: var(--paw-ink); }
+.btn.ghost { color: var(--text); border: 1px solid var(--line-2); background: var(--bg-2); }
+.btn.ghost:hover { border-color: #34476b; color: var(--text); }
+.btn svg { width: 20px; height: 20px; }
+.meta { margin-top: 16px; color: var(--muted); font-size: 14px; }
+.meta span + span::before { content: "·"; margin: 0 8px; color: #4a5a76; }
+
+.demo { position: relative; margin: 48px auto 0; max-width: 1040px; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 30px 80px rgb(0 0 0 / .55); background: #050a14; }
+.demo video { display: block; width: 100%; height: auto; }
+.demo .toggle { position: absolute; right: 14px; bottom: 14px; border: 1px solid rgb(255 255 255 / .15); background: rgb(5 10 20 / .7); color: var(--text); border-radius: 999px; padding: 7px 14px; font: 600 13px/1 inherit; font-family: inherit; cursor: pointer; backdrop-filter: blur(6px); }
+
+/* shared section bits */
+section { padding: 104px 0; position: relative; }
+.label { font: 600 13px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--paw); margin: 0 0 22px; display: flex; align-items: center; gap: 12px; }
+.label::after { content: ""; height: 1px; flex: 0 0 64px; background: var(--line-2); }
+h2 { font-size: clamp(30px, 4.4vw, 46px); letter-spacing: -0.025em; line-height: 1.08; margin: 0 0 18px; text-wrap: balance; max-width: 22ch; }
+.sub { color: var(--muted); max-width: 640px; margin: 0; font-size: 18px; text-wrap: pretty; }
+
+/* 01 incident */
+.incident { border-top: 1px solid var(--line); background:
+  radial-gradient(circle at 1px 1px, rgb(255 255 255 / .05) 1px, transparent 0) 0 0 / 28px 28px,
+  linear-gradient(180deg, var(--bg-2), var(--bg) 70%); }
+.clock { font: 700 clamp(84px, 17vw, 210px)/.9 var(--mono); letter-spacing: -0.05em; color: var(--paw); margin: 0 0 10px; font-variant-numeric: tabular-nums; }
+.clock small { display: block; font-size: max(15px, .13em); letter-spacing: .04em; text-transform: uppercase; color: var(--faint); font-weight: 600; margin: 16px 0 0 .2em; }
+.incident .caption { font-size: clamp(20px, 2.6vw, 28px); line-height: 1.35; max-width: 30ch; margin: 28px 0 56px; letter-spacing: -0.01em; text-wrap: balance; }
+.incident .caption em { font-style: normal; color: var(--muted); }
+.incident-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 48px; align-items: start; }
+.notes p { color: var(--muted); margin: 0 0 18px; }
+.notes p strong { color: var(--text); }
+
+.term { background: #04080f; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.term .bar { display: flex; align-items: center; gap: 7px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+.term .bar i { width: 11px; height: 11px; border-radius: 50%; background: #2a3650; }
+.term .bar i:nth-child(1) { background: #ff5f57; } .term .bar i:nth-child(2) { background: #febc2e; } .term .bar i:nth-child(3) { background: #28c840; }
+.term .bar span { margin-left: auto; font: 12px var(--mono); color: var(--faint); }
+.term pre { margin: 0; padding: 18px 20px; font-size: 13.5px; line-height: 1.8; overflow-x: auto; color: #c3cee0; }
+.term .p { color: var(--paw); }
+.term .hot { color: var(--red); }
+.term .warm { color: var(--orange); }
+.term .ok { color: var(--green); }
+.term .dim { color: var(--faint); }
+
+/* 02 field guide */
+.guide { margin-top: 48px; border-top: 1px solid var(--line-2); }
+.row { display: grid; grid-template-columns: 170px 1fr 1.1fr 150px; gap: 24px; align-items: baseline; padding: 22px 0; border-bottom: 1px solid var(--line); }
+.row .kind { font-weight: 700; font-size: 19px; display: flex; align-items: center; gap: 10px; }
+.row .kind::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c); box-shadow: 0 0 12px var(--c); flex: none; translate: 0 -1px; }
+.row .ex { font: 14px var(--mono); color: var(--text); }
+.row .ex span { display: block; color: var(--faint); font-size: 12.5px; margin-top: 4px; }
+.row .how { color: var(--muted); font-size: 15.5px; }
+.row .verdict { justify-self: end; font: 600 12.5px/1 var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); background: color-mix(in srgb, var(--c) 10%, transparent); padding: 7px 10px; border-radius: 6px; white-space: nowrap; }
+.row.red { --c: var(--red); } .row.orange { --c: var(--orange); } .row.green { --c: var(--green); }
+.guide-foot { color: var(--muted); font-size: 15.5px; margin-top: 22px; }
+.guide-foot code { color: var(--text); }
+
+/* 03 menu bar */
+.menubar-stage { margin-top: 56px; }
+.menubar { display: flex; align-items: center; justify-content: flex-end; gap: 18px; height: 34px; padding: 0 18px; border: 1px solid var(--line); border-radius: 10px 10px 0 0; background: rgb(255 255 255 / .03); font: 500 13.5px -apple-system, system-ui, sans-serif; color: var(--muted); }
+.menubar .icon-paw { width: 17px; height: 16px; filter: drop-shadow(0 0 6px rgb(255 95 87 / .55)); }
+.menubar .sq { width: 15px; height: 11px; border: 1.5px solid #6f7d96; border-radius: 3px; }
+.pops { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; padding: 26px 26px 0; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 14px 14px; background: linear-gradient(180deg, rgb(255 255 255 / .02), transparent 60%); }
+.pops figure { margin: 0; }
+.pops figure:nth-child(2) { translate: 0 34px; }
+.pops figure:nth-child(3) { translate: 0 12px; }
+.pops img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line-2); box-shadow: 0 24px 60px rgb(0 0 0 / .5); }
+.pops figcaption { padding: 16px 2px 40px; }
+.pops figcaption b { display: block; font: 600 13px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--paw); margin-bottom: 8px; }
+.pops figcaption span { font-size: 17px; }
+
+/* 04 rules */
+.rules-section { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg-2); }
+.rules { list-style: none; margin: 48px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; column-gap: 64px; }
+.rules li { display: grid; grid-template-columns: 52px 1fr; padding: 22px 0; border-top: 1px solid var(--line); }
+.rules .n { font: 600 14px var(--mono); color: var(--paw); padding-top: 4px; }
+.rules b { display: block; font-size: 19px; margin-bottom: 4px; }
+.rules p { margin: 0; color: var(--muted); font-size: 15.5px; }
+
+/* 05 get it */
+.get { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
+.flow { font: 600 clamp(22px, 2.6vw, 30px)/1.4 var(--mono); letter-spacing: -0.02em; margin: 0 0 28px; }
+.flow .arrow { color: var(--faint); margin: 0 .25em; }
+.flow svg { width: .95em; height: .9em; vertical-align: -0.08em; }
+.get .fine { color: var(--muted); font-size: 15px; margin: 18px 0 0; }
+
+footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--muted); font-size: 15px; }
+footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; }
+footer .brandline { display: flex; align-items: center; gap: 10px; }
+footer svg { width: 18px; height: 17px; }
+footer a { color: var(--muted); }
+footer a:hover { color: var(--text); }
+
+/* scroll reveal, progressive enhancement */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .row, .rules li, .pops figure { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 40%; }
+    @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+  }
+}
+
+@media (max-width: 960px) {
+  .row { grid-template-columns: 1fr auto; gap: 8px 16px; }
+  .row .ex, .row .how { grid-column: 1 / -1; }
+  .row .verdict { grid-row: 1; grid-column: 2; }
+  .incident-grid, .get { grid-template-columns: 1fr; gap: 32px; }
+  .pops { grid-template-columns: 1fr; max-width: 440px; margin: 0 auto; }
+  .pops figure:nth-child(n) { translate: none; }
+  .rules { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  nav.top a:not(.gh) { display: none; }
+  section { padding: 72px 0; }
+  .menubar { border-radius: 10px 10px 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn { transition: none; }
+  .btn:hover { transform: none; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="paw" viewBox="6 7 53 49"><ellipse cx="25" cy="14.5" rx="6.5" ry="7"/><ellipse cx="40" cy="14.5" rx="6.5" ry="7"/><ellipse cx="13" cy="26.5" rx="6.5" ry="7"/><ellipse cx="52" cy="26.5" rx="6.5" ry="7"/><ellipse cx="32.5" cy="44" rx="15" ry="11.5"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><svg class="paw" aria-hidden="true"><use href="#paw"/></svg> Stray</a>
+    <nav class="top" aria-label="Main">
+      <a href="#what">What it catches</a>
+      <a href="#rules">Safety</a>
+      <a href="#get">Download</a>
+      <a class="gh" href="https://github.com/rektor-jg/stray-macos-app">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="hero">
+    <div class="wrap">
+      <h1>Your AI coding agent finished. <span class="dim">Its processes didn't.</span></h1>
+      <p class="lede">Stray finds what AI coding agents leave behind on your Mac: scripts stuck at full CPU, dev servers nobody closed, memory that keeps growing and gigabytes of junk on disk. It tells you which session left each one, and lets you clean it up.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/rektor-jg/stray-macos-app/releases/latest/download/Stray.dmg">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>
+          Download for macOS
+        </a>
+        <a class="btn ghost" href="https://github.com/rektor-jg/stray-macos-app">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.4-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
+          View on GitHub
+        </a>
+      </div>
+      <p class="meta"><span>v0.3.0</span><span>macOS 14 or later</span><span>Apple silicon</span><span>MIT license</span></p>
+
+      <div class="demo">
+        <video id="demo" autoplay loop muted playsinline width="1920" height="1080" poster="media/stray-demo-poster.jpg" aria-label="Demo: leftover processes in the terminal, then Stray's Processes, Overview and Disk tabs">
+          <source src="media/stray-demo.mp4" type="video/mp4">
+        </video>
+        <button class="toggle" id="toggle" type="button" aria-pressed="false">Pause</button>
+      </div>
+    </div>
+  </div>
+
+  <section id="problem" class="incident">
+    <div class="wrap">
+      <p class="label">01 · How this started</p>
+      <p class="clock" aria-label="6 hours 51 minutes 12 seconds">06:51:12<small>at 95% CPU</small></p>
+      <p class="caption">That's how long a Python script an agent wrote kept one core busy. <em>Activity Monitor just called it “Python”. No name, no owner.</em></p>
+      <div class="incident-grid">
+        <div class="term" role="img" aria-label="Terminal: four processes whose parent is gone and that have no terminal, left by an AI agent">
+          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>zsh</span></div>
+<pre aria-hidden="true"><span class="p">$</span> ps -axo ppid,tty,etime,command | awk '$1==1 &amp;&amp; $2=="??"'
+<span class="dim">PPID TTY  ELAPSED   COMMAND</span>
+   1 ??  <span class="hot">06:51:12</span>  python3 parse_logs.py --since 30d
+   1 ??  <span class="warm">04:37:40</span>  npm exec next dev -p 3111
+   1 ??  <span class="warm">02:05:03</span>  node node_modules/.bin/vite --port 5173
+   1 ??  <span class="ok">00:59:18</span>  npm exec expo start --port 8081</pre>
+        </div>
+        <div class="notes">
+          <p>Next to it sat two dev servers nobody had closed in hours, holding <strong>over 1 GB of RAM</strong> and two ports. They used no CPU, so no "what's slowing down my Mac" list would ever show them.</p>
+          <p><strong>Why it happens:</strong> agents run commands without a real terminal. When the session ends, nothing tells those processes to quit, so they keep running until you reboot.</p>
+          <p>Activity Monitor can't help, because it has no idea what an agent session is. <strong>Stray does.</strong></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="what">
+    <div class="wrap">
+      <p class="label">02 · What it catches</p>
+      <h2>Every leftover gets a verdict.</h2>
+      <p class="sub">Stray doesn't flag things for using a lot of CPU. It looks for processes that stopped making sense, and says what to do about each one.</p>
+      <div class="guide" role="list">
+        <div class="row red" role="listitem">
+          <div class="kind">Stuck</div>
+          <div class="ex">python3 parse_logs.py<span>6 h 51 min · 95% CPU</span></div>
+          <div class="how">Busy, but going nowhere: one thread, no disk activity, no wakeups. A real build looks different, so it's left alone.</div>
+          <div class="verdict">Turn off</div>
+        </div>
+        <div class="row orange" role="listitem">
+          <div class="kind">Orphan</div>
+          <div class="ex">next dev :3111<span>4 h 37 min · 654 MB</span></div>
+          <div class="how">The session that started it is gone, nothing is connected to it, and it holds a port.</div>
+          <div class="verdict">Probably stale</div>
+        </div>
+        <div class="row green" role="listitem">
+          <div class="kind">Orphan</div>
+          <div class="ex">expo start :8081<span>59 min · 443 MB</span></div>
+          <div class="how">Also orphaned, but something still has 5 connections open to it. Stray tells the difference and leaves it alone.</div>
+          <div class="verdict">In use</div>
+        </div>
+        <div class="row orange" role="listitem">
+          <div class="kind">Leak</div>
+          <div class="ex">vite :5173<span>+212 MB in 10 min</span></div>
+          <div class="how">Memory that only goes up across a ten-minute window, so a single spike doesn't count.</div>
+          <div class="verdict">Probably stale</div>
+        </div>
+        <div class="row green" role="listitem">
+          <div class="kind">Disk</div>
+          <div class="ex">DerivedData · landing<span>960 MB</span></div>
+          <div class="how">Build caches and folders agents left behind, checked against whether the project still exists.</div>
+          <div class="verdict">Safe to delete</div>
+        </div>
+      </div>
+      <p class="guide-foot">Each finding also says who left it, for example <code>left behind by ttys002 · session ended</code>, so you know which terminal tab to look at.</p>
+    </div>
+  </section>
+
+  <section id="tabs">
+    <div class="wrap">
+      <p class="label">03 · In your menu bar</p>
+      <h2>Click the paw. Get the answer.</h2>
+      <div class="menubar-stage">
+        <div class="menubar" aria-hidden="true">
+          <svg class="paw icon-paw"><use href="#paw"/></svg>
+          <span class="sq"></span><span class="sq"></span>
+          <span>Mon 14:52</span>
+        </div>
+        <div class="pops">
+          <figure>
+            <img src="media/overview.png" width="920" height="1072" loading="lazy" alt="Overview tab: AI processes, CPU and memory right now, today's totals and a list of things worth turning off">
+            <figcaption><b>Overview</b><span>What is AI costing me right now?</span></figcaption>
+          </figure>
+          <figure>
+            <img src="media/processes.png" width="920" height="1072" loading="lazy" alt="Processes tab: stuck, orphaned and leaking processes grouped by the agent session that left them">
+            <figcaption><b>Processes</b><span>What's broken, and which session left it?</span></figcaption>
+          </figure>
+          <figure>
+            <img src="media/disk.png" width="920" height="1072" loading="lazy" alt="Disk tab: agent data, build caches and node_modules with what is safe to delete">
+            <figcaption><b>Disk</b><span>What did agents leave on my disk?</span></figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="rules" class="rules-section">
+    <div class="wrap">
+      <p class="label">04 · The rules it follows</p>
+      <h2>An app that can kill things has to be boringly careful.</h2>
+      <ol class="rules">
+        <li><span class="n">01</span><div><b>Never acts on its own</b><p>Every kill and every delete is one click from you, and Cancel is the default button.</p></div></li>
+        <li><span class="n">02</span><div><b>Trash first</b><p>Deleted files go to the Trash by default, and only from folders Stray knows are safe.</p></div></li>
+        <li><span class="n">03</span><div><b>Nothing leaves your Mac</b><p>No telemetry, no account. The only network call is an optional update check, off by default.</p></div></li>
+        <li><span class="n">04</span><div><b>No root, no password prompts</b><p>It only ever acts on processes that belong to you.</p></div></li>
+        <li><span class="n">05</span><div><b>Secrets stay hidden</b><p>API keys in command lines are masked before anything is shown or copied.</p></div></li>
+        <li><span class="n">06</span><div><b>Pays its own bill</b><p>About 0.7% of one core, and it shows its own usage at the bottom of the window.</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="get">
+    <div class="wrap get">
+      <div>
+        <p class="label">05 · Get it</p>
+        <p class="flow">Stray.dmg<span class="arrow">→</span>Applications<span class="arrow">→</span><svg class="paw" aria-label="the paw in your menu bar" role="img"><use href="#paw"/></svg></p>
+        <a class="btn primary" href="https://github.com/rektor-jg/stray-macos-app/releases/latest/download/Stray.dmg">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>
+          Download Stray
+        </a>
+        <p class="fine">Signed with a Developer ID and notarized by Apple, so it opens like any other app. macOS 14 or later, Apple silicon. On an Intel Mac, <a href="https://github.com/rektor-jg/stray-macos-app#build-from-source">build it from source</a>.</p>
+      </div>
+      <div class="term" role="img" aria-label="Terminal: Stray's command line scan output">
+        <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>prefer the terminal?</span></div>
+<pre aria-hidden="true"><span class="p">$</span> Stray --scan
+<span class="dim">── ttys002 · session ended · 2 left behind</span>
+<span class="warm">[!]</span> next dev :3111 · PID 12672
+    Orphan — 4 h 37 min, 654 MB, no connections
+      · the parent is gone
+      · no controlling terminal — nothing will
+        ever send it SIGHUP
+
+<span class="p">$</span> Stray --clean   <span class="dim"># dry run, deletes nothing</span></pre>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span class="brandline"><svg class="paw" aria-hidden="true"><use href="#paw"/></svg> Stray is open source under the <a href="https://github.com/rektor-jg/stray-macos-app/blob/main/LICENSE">MIT license</a>.</span>
+    <span>Made by Jacob Mountain · <a href="https://github.com/rektor-jg">GitHub</a> · <a href="https://x.com/itsjacobmtn">X</a></span>
+  </div>
+</footer>
+
+<script>
+  const video = document.getElementById('demo');
+  const toggle = document.getElementById('toggle');
+  function setState(paused) {
+    toggle.textContent = paused ? 'Play' : 'Pause';
+    toggle.setAttribute('aria-pressed', String(paused));
+  }
+  toggle.addEventListener('click', () => {
+    if (video.paused) { video.play(); setState(false); } else { video.pause(); setState(true); }
+  });
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  function syncReducedMotion(prefersReduced) {
+    if (prefersReduced) { video.removeAttribute('autoplay'); video.pause(); setState(true); }
+  }
+  syncReducedMotion(reduced.matches);
+  reduced.addEventListener('change', (e) => syncReducedMotion(e.matches));
+</script>
+</body>
+</html>
