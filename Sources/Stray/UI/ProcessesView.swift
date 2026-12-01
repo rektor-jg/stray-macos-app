@@ -106,7 +106,7 @@ struct TrackedRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(process.title).font(.system(.body, design: .rounded))
-                    Text("PID \(process.pid)").font(.caption2).foregroundStyle(.secondary)
+                    Text(verbatim: "PID \(process.pid)").font(.caption2).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                     // Zawsze widoczne, także przy zerze. Kolumna, która znika przy
                     // niskich wartościach, nie daje się porównać wzrokiem między
@@ -207,7 +207,7 @@ struct FindingRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(finding.title).font(.system(.body, design: .rounded)).bold()
-                        Text("PID \(finding.pid)").font(.caption2).foregroundStyle(.secondary)
+                        Text(verbatim: "PID \(finding.pid)").font(.caption2).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
                         if finding.reclaimBytes > 0 {
                             Text(byteString(finding.reclaimBytes))

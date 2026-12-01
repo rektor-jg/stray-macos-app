@@ -95,9 +95,13 @@ struct OverviewView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 5) {
                             Text(finding.title).font(.callout).bold()
-                            Text(byteString(finding.reclaimBytes))
-                                .font(.caption2)
-                                .foregroundStyle(Heat.forMemory(bytes: finding.reclaimBytes).color)
+                            // Wyciek nie ma nic „do odzyskania" (reclaimBytes == 0) — napis
+                            // „0 KB" przy pozycji z listy „warto wyłączyć" czytał się jak błąd.
+                            if finding.reclaimBytes > 0 {
+                                Text(byteString(finding.reclaimBytes))
+                                    .font(.caption2)
+                                    .foregroundStyle(Heat.forMemory(bytes: finding.reclaimBytes).color)
+                            }
                         }
                         Text(advice.text).font(.caption2).foregroundStyle(.secondary)
                     }
