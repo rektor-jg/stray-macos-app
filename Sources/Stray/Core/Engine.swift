@@ -20,6 +20,10 @@ final class Engine: ObservableObject {
     @Published private(set) var isDeleting = false
     @Published var lastCleanup: (freed: UInt64, skipped: Int)?
 
+    /// Tryb demo: stan z `DemoState`, bez próbkowania i bez żadnych akcji na systemie.
+    /// PID-y i ścieżki w demo są zmyślone — sygnał albo kasowanie trafiłyby w coś prawdziwego.
+    private(set) var isDemo = false
+
     private let sampler = Sampler()
     private let ledger = FootprintLedger()
     private let policy = Policy()
@@ -102,6 +106,21 @@ final class Engine: ObservableObject {
 
     func stop() { timer?.invalidate(); timer = nil }
 
+    /// Zamiast `start()`: ładuje stały stan demo i nic poza tym.
+    func startDemo() {
+        isDemo = true
+        let d = DemoState.make()
+        findings = d.findings
+        tracked = d.tracked
+        live = d.live
+        today = d.today
+        weekCPUHours = d.weekCPUHours
+        diskReport = d.disk
+        trackedCount = d.trackedCount
+        selfCostMillis = d.selfCostPercent
+        MenuBarState.shared.update(findings: findings)
+    }
+
     private func tick() {
         let cfg = config
         queue.async { [weak self] in
@@ -151,6 +170,12 @@ final class Engine: ObservableObject {
     /// Wołane WYŁĄCZNIE z `KillConfirmCard`. Nie ma w programie drugiej drogi
     /// do wysłania sygnału i nie powinno być: każdy przycisk „Ubij" otwiera pytanie.
     func kill(_ subject: KillSubject) {
+        // Demo: wiersz znika jak po prawdziwym ubiciu, ale żaden sygnał nie wychodzi.
+        if isDemo {
+            tracked.removeAll { $0.pid == subject.pid }
+            findings.removeAll { $0.pid == subject.pid }
+            return
+        }
         let pid = subject.pid
         let reclaimed = subject.subtreeBytes
         let started = subject.startedAt
@@ -170,6 +195,12 @@ final class Engine: ObservableObject {
     /// usunięciem — raport może mieć kilkanaście minut, a świat mógł się zmienić.
     func deleteDisk(_ items: [DiskItem], permanent: Bool) {
         guard !items.isEmpty, !isDeleting else { return }
+        if isDemo {
+            let removed = Set(items.map(\.path))
+            diskReport?.items.removeAll { removed.contains($0.path) }
+            lastCleanup = (items.reduce(0) { $0 + $1.bytes }, 0)
+            return
+        }
         isDeleting = true
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var freed: UInt64 = 0
@@ -201,7 +232,7 @@ final class Engine: ObservableObject {
     private func currentToday() -> DailyFootprint { ledger.today }
 
     func scanDisk() {
-        guard diskStage == nil else { return }
+        guard !isDemo, diskStage == nil else { return }
         diskStage = "start"
         let onStage: @Sendable (String) -> Void = { [weak self] stage in
             Task { @MainActor in self?.diskStage = stage }
@@ -216,12 +247,15 @@ final class Engine: ObservableObject {
     }
 
     func ignore(_ finding: Finding) {
-        IgnoreList.add(finding.command)
+        // Lista ignorowanych jest trwała — demo nie ma prawa jej zaśmiecać.
+        if !isDemo { IgnoreList.add(finding.command) }
         findings.removeAll { $0.id == finding.id }
     }
 
     /// Buduje raport i wkłada do schowka. Dla D1 dokłada stos z `sample`.
     func copyReport(_ finding: Finding) {
+        // `sample` na zmyślonym PID-zie trafiłby w cudzy proces.
+        guard !isDemo else { return }
         actions.async {
             let stack = finding.detector == .spinner
                 ? ProcessActions.sampleStack(pid: finding.pid)

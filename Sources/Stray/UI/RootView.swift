@@ -62,9 +62,15 @@ struct RootView: View {
     @ObservedObject var engine: Engine
     @ObservedObject private var localizer = Localizer.shared
     @ObservedObject private var updates = UpdateChecker.shared
-    @State private var tab: Tab = .overview
+    @State private var tab: Tab
     @State private var killTarget: KillSubject?
     @State private var pendingDeletion: [DiskItem]?
+
+    /// `initialTab` istnieje dla `ScreenRenderer` — w aplikacji zawsze startuje Przegląd.
+    init(engine: Engine, initialTab: Tab = .overview) {
+        self.engine = engine
+        _tab = State(initialValue: initialTab)
+    }
 
     var body: some View {
         ZStack {

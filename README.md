@@ -11,6 +11,8 @@ Activity Monitor tells you *something* is eating your CPU. Stray tells you **who
 
 <sub>Swift 6 toolchain · SwiftUI · macOS 14+ · no sandbox, no root, no telemetry</sub>
 
+![Stray in the menu bar: a stuck script, two orphaned dev servers and a leak, grouped by the agent session that left them](docs/media/stray-hero.png)
+
 ---
 
 **Contents** — [The problem](#the-problem) · [Why this happens](#why-this-happens--it-is-not-a-bug) · [What it does](#what-it-does) · [Stuck has a signature](#the-core-insight-stuck-has-a-signature) · [Attribution](#attribution-how-we-know-it-is-ai) · [Architecture](#architecture) · [Performance](#performance) · [Deleting safely](#deleting-things-safely) · [Install](#install) · [Privacy](#privacy-and-permissions) · [Status](#status) · [Contributing](#contributing)
@@ -63,6 +65,12 @@ Stray reads the controlling TTY of every process it tracks and reports its absen
 ## What it does
 
 Three tabs, each answering a different question.
+
+| Overview | Processes | Disk |
+|:---:|:---:|:---:|
+| <img src="docs/media/overview.png" width="270" alt="Overview tab"> | <img src="docs/media/processes.png" width="270" alt="Processes tab"> | <img src="docs/media/disk.png" width="270" alt="Disk tab"> |
+
+<sub>Rendered straight from the app on demo data: `Stray --render-screens docs/media`. No real processes or paths from anyone's machine.</sub>
 
 ### Overview — what is AI costing me right now
 
@@ -326,10 +334,19 @@ Stray --disk        # Disk tab
 Stray --clean       # dry run: what a cleanup would remove (deletes nothing)
 ```
 
+### Demo mode and screenshots
+
+```bash
+Stray --demo                      # the menu-bar app on fixed demo data, for recordings
+Stray --render-screens docs/media # writes overview/processes/disk.png and exits
+```
+
+Demo mode never samples, never scans the disk and never sends a signal or deletes a file: its PIDs and paths are made up, and on a real machine those numbers could belong to anything. "Kill" and "Clean up" only remove the row.
+
 ### Tests
 
 ```bash
-swift test          # 76 tests, ~1.7 s
+swift test          # 81 tests, ~2 s
 ```
 
 ---

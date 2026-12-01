@@ -9,6 +9,16 @@ import SwiftUI
 /// rzeczy, dla której to w ogóle musi być program rezydentny.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // `--render-screens <katalog>`: zrzuty zakładek na danych demo, potem koniec.
+        if let dir = ScreenRenderer.outputDirectory {
+            ScreenRenderer.run(to: dir)
+            return
+        }
+        // `--demo`: stały, zmyślony stan do nagrań — bez próbkowania i bez sieci.
+        if CommandLine.arguments.contains("--demo") {
+            Engine.shared.startDemo()
+            return
+        }
         Engine.shared.start()
         // Nie robi NIC, dopóki użytkownik świadomie tego nie włączy.
         UpdateChecker.shared.startIfEnabled()
