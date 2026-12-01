@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Buduje, podpisuje, notaryzuje i pakuje Stray do dystrybucji.
+# Builds, signs, notarizes and packages Stray for distribution.
 #
-# Zakłada, że masz certyfikat "Developer ID Application" i zapisane poświadczenia
-# notarytool. Jeśli nie masz — skrypt powie dokładnie, co zrobić, i się zatrzyma.
-# Nic nie wysyła bez twojej wiedzy.
+# Assumes you have a "Developer ID Application" certificate and saved notarytool
+# credentials. If you don't, the script tells you exactly what to do and stops.
+# It sends nothing without you knowing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,134 +16,136 @@ say()  { printf "\n\033[1m%s\033[0m\n" "$*"; }
 fail() { printf "\n\033[31m✗ %s\033[0m\n" "$*" >&2; exit 1; }
 
 # ─────────────────────────────────────────────────────────────
-# 0. Warunki wstępne — sprawdzane ZANIM cokolwiek zbudujemy
+# 0. Prerequisites, checked BEFORE anything is built
 # ─────────────────────────────────────────────────────────────
-say "Sprawdzam warunki wstępne"
+say "Checking prerequisites"
 
 IDENTITY_LINE="$(security find-identity -v -p codesigning \
     | grep "Developer ID Application" | head -1)" || true
 IDENTITY_NAME="$(printf '%s' "$IDENTITY_LINE" | sed -E 's/.*"(.*)"/\1/')"
-# Podpisujemy skrótem SHA-1, nie nazwą: codesign nie dopasowuje nazwy z "ó"
-# (Jakub Góra) i kończy się "no identity found", choć tożsamość jest w pęku kluczy.
+# Sign by SHA-1 hash, not by name: codesign fails to match a name containing "ó"
+# (Jakub Góra) and stops with "no identity found" although the identity is in the keychain.
 IDENTITY="$(printf '%s' "$IDENTITY_LINE" | awk '{print $2}')"
 
 if [ -z "${IDENTITY:-}" ]; then
     cat >&2 <<'EOF'
 
-✗ Brak certyfikatu "Developer ID Application".
+✗ No "Developer ID Application" certificate.
 
-  Masz certyfikat deweloperski, ale on służy tylko do uruchamiania na własnych
-  urządzeniach. Do rozdawania aplikacji potrzebny jest inny typ — z tego samego
-  (już opłaconego) członkostwa.
+  A development certificate only runs apps on your own devices. Distributing
+  an app needs a different type, from the same (already paid) membership.
 
-  Najprościej przez Xcode, bo załatwia za ciebie całą ceremonię z kluczami:
+  Easiest through Xcode, which handles the whole key ceremony for you:
 
-    Xcode → Settings → Accounts → [twoje konto] → Manage Certificates…
-          → przycisk "+" → Developer ID Application
+    Xcode → Settings → Accounts → [your account] → Manage Certificates…
+          → "+" button → Developer ID Application
 
-  Potem uruchom ten skrypt ponownie.
+  Only the Account Holder can create it. If Xcode says so, sign in to
+  developer.apple.com as the Account Holder → Certificates → "+".
+
+  Then run this script again.
 
 EOF
     exit 1
 fi
-echo "  ✓ certyfikat: $IDENTITY_NAME"
+echo "  ✓ certificate: $IDENTITY_NAME"
 
 if ! xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; then
     cat >&2 <<EOF
 
-✗ Brak zapisanych poświadczeń notarytool (profil: $PROFILE).
+✗ No saved notarytool credentials (profile: $PROFILE).
 
-  Notaryzacja musi się przedstawić Apple. Robi się to RAZ, a hasło ląduje
-  w Pęku kluczy — nie w tym repo i nie w żadnym pliku.
+  Notarization has to identify itself to Apple. You do this ONCE, and the
+  password goes into the Keychain, not into this repo or any file.
 
-  1. Wejdź na appleid.apple.com → Logowanie i zabezpieczenia
-     → Hasła dla aplikacji → wygeneruj nowe, nazwij je np. "stray-notary"
+  1. Go to appleid.apple.com → Sign-In and Security
+     → App-Specific Passwords → generate one, name it e.g. "stray-notary"
 
-  2. Uruchom (podstawiając wygenerowane hasło):
+  2. Run this and paste the password when it asks (it stays out of your
+     shell history that way):
 
      xcrun notarytool store-credentials "$PROFILE" \\
-        --apple-id "TWOJ@APPLE.ID" \\
-        --team-id "6837JB7FBP" \\
-        --password "xxxx-xxxx-xxxx-xxxx"
+        --apple-id "YOUR@APPLE.ID" \\
+        --team-id "6837JB7FBP"
 
-  Potem uruchom ten skrypt ponownie.
+  Then run this script again.
 
 EOF
     exit 1
 fi
-echo "  ✓ poświadczenia notarytool: $PROFILE"
-echo "  ✓ wersja: $VERSION"
+echo "  ✓ notarytool credentials: $PROFILE"
+echo "  ✓ version: $VERSION"
 
 # ─────────────────────────────────────────────────────────────
-# 1. Build + podpis z hardened runtime
+# 1. Build + sign with hardened runtime
 # ─────────────────────────────────────────────────────────────
-say "Buduję i podpisuję"
+say "Building and signing"
 swift build -c release
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Stray "$APP/Contents/MacOS/Stray"
 cp App/Info.plist "$APP/Contents/Info.plist"
-# zasoby lokalizacji wygenerowane przez SwiftPM
-# Bez tego bundla aplikacja z Swift Build pada przy pierwszym napisie, więc brak = stop.
-[ -d ".build/release/Stray_Stray.bundle" ] || fail "brak .build/release/Stray_Stray.bundle — aplikacja nie znajdzie tłumaczeń"
+# Localization resources generated by SwiftPM. Without this bundle an app built
+# with Swift Build crashes on its first string, so a missing bundle stops the release.
+[ -d ".build/release/Stray_Stray.bundle" ] || fail "missing .build/release/Stray_Stray.bundle: the app would not find its translations"
 cp -R ".build/release/Stray_Stray.bundle" "$APP/Contents/Resources/"
 
-# --options runtime = hardened runtime, bez tego Apple odmówi notaryzacji.
-# --timestamp = znacznik czasu z serwera Apple, żeby podpis przeżył wygaśnięcie certyfikatu.
+# --options runtime = hardened runtime; Apple refuses to notarize without it.
+# --timestamp = a timestamp from Apple's server, so the signature outlives the certificate.
 codesign --force --options runtime --timestamp \
          --sign "$IDENTITY" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
-echo "  ✓ podpisane"
+echo "  ✓ signed"
 
 # ─────────────────────────────────────────────────────────────
 # 2. DMG
 # ─────────────────────────────────────────────────────────────
-say "Pakuję do .dmg"
+say "Packaging the .dmg"
 rm -f "$DMG"
 STAGE="$(mktemp -d)"
 cp -R "$APP" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"     # klasyczne "przeciągnij tutaj"
+ln -s /Applications "$STAGE/Applications"     # the classic "drag here"
 hdiutil create -volname "Stray" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$STAGE"
 codesign --force --timestamp --sign "$IDENTITY" "$DMG"
 echo "  ✓ $DMG"
 
 # ─────────────────────────────────────────────────────────────
-# 3. Notaryzacja — jedyny krok, który wychodzi do sieci
+# 3. Notarization: the only step that goes over the network
 # ─────────────────────────────────────────────────────────────
-say "Wysyłam do notaryzacji (zwykle 2–5 min)"
+say "Submitting for notarization (usually 2–5 min, the first one can take much longer)"
 if ! xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait; then
     echo ""
-    echo "Odrzucone. Po szczegóły:"
-    echo "  xcrun notarytool log <ID-zgłoszenia> --keychain-profile $PROFILE"
-    fail "notaryzacja nieudana"
+    echo "Rejected. For details:"
+    echo "  xcrun notarytool log <submission-id> --keychain-profile $PROFILE"
+    fail "notarization failed"
 fi
 
 # ─────────────────────────────────────────────────────────────
-# 4. Stapling — naklejka przyklejona do paczki
+# 4. Stapling: attach Apple's ticket to the package
 # ─────────────────────────────────────────────────────────────
-say "Przyklejam potwierdzenie"
+say "Stapling the ticket"
 xcrun stapler staple "$DMG"
 
 # ─────────────────────────────────────────────────────────────
-# 5. Weryfikacja oczami Gatekeepera
+# 5. Verify it the way Gatekeeper will
 # ─────────────────────────────────────────────────────────────
-say "Sprawdzam tak, jak zrobi to Mac użytkownika"
+say "Checking it the way a user's Mac will"
 spctl -a -vvv -t install "$DMG" 2>&1 | sed 's/^/  /'
 
 echo ""
-printf "\033[32m✓ Gotowe: %s (%s)\033[0m\n" "$DMG" "$(du -h "$DMG" | cut -f1)"
+printf "\033[32m✓ Done: %s (%s)\033[0m\n" "$DMG" "$(du -h "$DMG" | cut -f1)"
 echo ""
-echo "Sprawdź jeszcze na czysto, zanim wypuścisz:"
+echo "Check it once more from scratch before you release:"
 echo "  xattr -w com.apple.quarantine '0081;00000000;Safari;' $DMG"
-echo "  open $DMG        # ma się otworzyć bez żadnego ostrzeżenia"
+echo "  open $DMG        # must open without any warning"
 # ─────────────────────────────────────────────────────────────
-# 6. Formuła Homebrew — generowana, nie przepisywana ręcznie
+# 6. Homebrew formula: generated, never edited by hand
 # ─────────────────────────────────────────────────────────────
-# Wersja i suma kontrolna pochodzą z paczki, która przed chwilą powstała.
-# Wpisywane ręcznie rozjechały się już raz: Info.plist mówiło 0.2.0,
-# a cask 0.5.0 — czyli formuła wskazywała na wydanie, którego nie było.
-say "Aktualizuję formułę Homebrew"
+# Version and checksum come from the package that was just built.
+# Typed by hand they drifted once already: Info.plist said 0.2.0 and the
+# cask said 0.5.0, so the formula pointed at a release that never existed.
+say "Updating the Homebrew formula"
 SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 /usr/bin/sed -i '' \
     -e "s/^  version \".*\"$/  version \"$VERSION\"/" \
@@ -152,6 +154,6 @@ SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 echo "  ✓ packaging/stray.rb: $VERSION, $SHA"
 
 echo ""
-echo "Publikacja:"
+echo "To publish:"
 echo "  gh release create v$VERSION $DMG --title 'Stray $VERSION' --notes '…'"
 echo "  git add packaging/stray.rb && git commit -m 'Cask $VERSION'"

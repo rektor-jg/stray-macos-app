@@ -1,12 +1,11 @@
-# Formuła Homebrew Cask.
-# Do użycia dopiero, gdy repo będzie publiczne i powstanie pierwsze wydanie.
+# Homebrew Cask formula. Not submitted to homebrew/cask yet.
 #
 #   brew install --cask stray
 #
-# UWAGA: `version` i `sha256` są PODMIENIANE PRZEZ scripts/release.sh na podstawie
-# paczki, która faktycznie powstała. Nie edytuj ich ręcznie — wersja w tym pliku
-# rozjechała się już raz z App/Info.plist i formuła wskazywała na wydanie,
-# którego nigdy nie było. Źródłem prawdy jest CFBundleShortVersionString.
+# NOTE: `version` and `sha256` are REWRITTEN BY scripts/release.sh from the package
+# that was actually built. Do not edit them by hand: the version in this file drifted
+# from App/Info.plist once and the formula pointed at a release that never existed.
+# CFBundleShortVersionString is the source of truth.
 cask "stray" do
   version "0.0.0"
   sha256 "PODMIENIANE_PRZEZ_release.sh"
