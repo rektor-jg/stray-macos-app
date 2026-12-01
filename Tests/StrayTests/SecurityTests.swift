@@ -248,20 +248,32 @@ final class SecurityTests: XCTestCase {
     /// Gniazda BSD w tej binarce oznaczałyby własny, nieaudytowalny kanał — a Stray
     /// czyta zmienne środowiskowe cudzych procesów i przechodzi obok żywych tokenów.
     func testNoHandRolledSocketsLinked() throws {
-        let binary = ".build/debug/StrayPackageTests.xctest/Contents/MacOS/StrayPackageTests"
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: binary), "brak zbudowanej binarki")
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/nm")
-        task.arguments = ["-u", binary]
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.standardError = FileHandle.nullDevice
-        try task.run()
-        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        task.waitUntilExit()
-        for forbidden in ["_socket", "_connect", "_bind", "_listen", "_sendto", "_recvfrom"] {
-            XCTAssertFalse(out.contains("\n\(forbidden)\n") || out.hasSuffix(forbidden),
-                           "własne gniazdo w binarce: \(forbidden)")
+        // Ścieżka NIE może być wpisana na sztywno. Była: `.build/debug/StrayPackageTests.xctest`,
+        // a Swift Build (toolchain 6.4) nazywa pakiet `StrayTests.xctest` i kładzie go gdzie
+        // indziej — test po cichu przeszedł w „pominięty" przy każdym uruchomieniu.
+        // Pakiet testów zawiera kod modułu Stray, więc wystarczy binarka, w której właśnie
+        // działamy; jeśli obok leży sama aplikacja, sprawdzamy także ją.
+        let testBinary = try XCTUnwrap(Bundle(for: SecurityTests.self).executablePath,
+                                       "pakiet testów bez binarki")
+        let products = Bundle(for: SecurityTests.self).bundleURL.deletingLastPathComponent()
+        let app = products.appendingPathComponent("Stray").path
+        let binaries = [testBinary] + (FileManager.default.isExecutableFile(atPath: app) ? [app] : [])
+
+        for binary in binaries {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/nm")
+            task.arguments = ["-u", binary]
+            let pipe = Pipe()
+            task.standardOutput = pipe
+            task.standardError = FileHandle.nullDevice
+            try task.run()
+            let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            task.waitUntilExit()
+            XCTAssertTrue(out.contains("_proc_pid"), "nm nie widzi kodu Stray w \(binary)")
+            for forbidden in ["_socket", "_connect", "_bind", "_listen", "_sendto", "_recvfrom"] {
+                XCTAssertFalse(out.contains("\n\(forbidden)\n") || out.hasSuffix(forbidden),
+                               "własne gniazdo w \(binary): \(forbidden)")
+            }
         }
     }
 
