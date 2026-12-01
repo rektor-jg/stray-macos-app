@@ -1,4 +1,4 @@
-# artefakty budowania
+# build artifacts
 .build/
 build/
 DerivedData/
@@ -9,6 +9,9 @@ DerivedData/
 .swiftpm/
 *.xcuserstate
 xcuserdata/
+
+# private notes: plans, case studies, anything with personal data (see CLAUDE.md)
+docs-internal/
 
 # system
 .DS_Store

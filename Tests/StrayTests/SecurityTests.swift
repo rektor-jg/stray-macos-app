@@ -514,6 +514,9 @@ final class SecurityTests: XCTestCase {
         XCTAssertFalse(targets.contains { $0.pid == 1 },
                        "a root owned by another UID must not be a target")
         for target in targets {
+            // A process can exit between building the tree and this check. A vanished
+            // process is not a foreign target, so skip it (ESRCH) instead of failing.
+            if kill(target.pid, 0) != 0 && errno == ESRCH { continue }
             XCTAssertTrue(ProcessActions.isOwnProcess(target.pid),
                           "target outside our own UID: PID \(target.pid)")
         }

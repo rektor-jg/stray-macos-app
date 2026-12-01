@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/rektor-jg/stray-macos-app/releases/latest/download/Stray.dmg"><img src="https://img.shields.io/github/v/release/rektor-jg/stray-macos-app?label=download&color=ff5f57" alt="Download"></a>
+  <a href="https://github.com/rektor-jg/stray-macos-app/actions/workflows/tests.yml"><img src="https://github.com/rektor-jg/stray-macos-app/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-black" alt="macOS 14+">
   <img src="https://img.shields.io/badge/telemetry-none-brightgreen" alt="No telemetry">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
@@ -65,6 +66,8 @@ An app that can kill processes and delete files has to be boringly careful.
 - **Pays its own bill.** About 0.7% of one core, [measured from outside the app](docs/how-it-works.md#performance), and shown at the bottom of the window.
 
 Details: [Deleting things safely](docs/how-it-works.md#deleting-things-safely) and [Privacy and permissions](docs/how-it-works.md#privacy-and-permissions).
+
+Found a security problem? Please report it privately, see [SECURITY.md](SECURITY.md).
 
 ## Requirements
 
@@ -143,7 +146,8 @@ Demo mode never samples, never scans the disk and never sends a signal or delete
 | `Tests/StrayTests` | Detector, disk, security and demo tests |
 | `scripts` | `bundle.sh` (local `.app`) and `release.sh` (signed, notarized DMG) |
 | `packaging/stray.rb` | Homebrew cask, rewritten by `release.sh` |
-| `docs` | The website (`index.html`), media, and [How Stray works](docs/how-it-works.md) |
+| `docs` | The public website (`index.html`), media, and [How Stray works](docs/how-it-works.md). Everything here is published on GitHub Pages |
+| `.github/workflows` | CI: build and tests on every push, pull request and release tag |
 
 ## Language
 
@@ -172,8 +176,6 @@ Stray --scan                                  # what Stray sees, if anything
 Before opening a PR: `swift test` has to stay green, detectors stay pure functions with no system access (a detector that cannot be tested without a live machine will not be merged), and anything that deletes or kills goes through the existing confirmation path, see [Deleting things safely](docs/how-it-works.md#deleting-things-safely).
 
 Bug reports about false positives are more valuable than feature requests. A tool that cries wolf about a healthy build is worse than no tool.
-
-The original design notes, written in Polish while the project was built, are in [`docs/PROJEKT.md`](docs/PROJEKT.md), [`docs/case-study-2026-08-18.md`](docs/case-study-2026-08-18.md) and [`docs/DYSTRYBUCJA.md`](docs/DYSTRYBUCJA.md).
 
 ## License
 
