@@ -1,8 +1,8 @@
 import XCTest
 @testable import Stray
 
-/// Testy bufora pierścieniowego — nazwa zobowiązuje, a pierwsza wersja
-/// przesuwała całą tablicę przy każdym dopisaniu.
+/// Ring buffer tests — the name is a promise, and the first version
+/// shifted the whole array on every append.
 final class RingBufferTests: XCTestCase {
 
     func testKeepsChronologicalOrder() {
@@ -14,7 +14,7 @@ final class RingBufferTests: XCTestCase {
     func testDropsOldestWhenFull() {
         var ring = RingBuffer<Int>(capacity: 3)
         for i in 1...5 { ring.append(i) }
-        XCTAssertEqual(ring.values, [3, 4, 5], "najstarsze mają wypadać, kolejność ma zostać")
+        XCTAssertEqual(ring.values, [3, 4, 5], "the oldest must drop out, the order must stay")
         XCTAssertEqual(ring.count, 3)
     }
 

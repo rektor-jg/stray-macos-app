@@ -1,32 +1,32 @@
 import SwiftUI
 
-/// Modal WEWNĄTRZ popovera, świadomie zamiast `.sheet`.
+/// A modal INSIDE the popover, deliberately instead of `.sheet`.
 ///
-/// `MenuBarExtra(.window)` pokazuje zawartość w panelu, który zamyka się w chwili,
-/// gdy przestaje być oknem kluczowym. `.sheet` tworzy osobne okno i tym samym odbiera
-/// panelowi klucz — panel znika, a po zamknięciu arkusza nie ma już do czego wrócić.
-/// Z perspektywy użytkownika wygląda to tak, jakby „Anuluj" wyrzucało z aplikacji.
+/// `MenuBarExtra(.window)` shows its content in a panel that closes the moment
+/// it stops being the key window. `.sheet` creates a separate window and thereby takes
+/// the key from the panel — the panel disappears, and after the sheet closes there is nothing to return to.
+/// From the user's perspective it looks as if "Cancel" kicks you out of the app.
 ///
-/// Dlatego potwierdzenia w tym programie NIE są arkuszami. Żyją w tej samej warstwie
-/// co reszta popovera i nie dotykają fokusu okna.
+/// That is why confirmations in this program are NOT sheets. They live in the same layer
+/// as the rest of the popover and don't touch window focus.
 struct ModalLayer<Content: View>: View {
     let dismiss: () -> Void
     @ViewBuilder var content: Content
 
     var body: some View {
         ZStack {
-            // Kliknięcie obok = anulowanie. Zasłona przechwytuje też kliknięcia
-            // w spód, żeby nie dało się nacisnąć „Ubij" na wierszu pod pytaniem.
+            // A click outside = cancel. The scrim also intercepts clicks
+            // on what's underneath, so you can't press "Kill" on the row under the question.
             Rectangle().fill(.black.opacity(0.35))
                 .contentShape(Rectangle())
                 .onTapGesture { dismiss() }
             content
-                // Kolor JAWNIE KRYJĄCY, nie `.background`.
+                // A color that is EXPLICITLY OPAQUE, not `.background`.
                 //
-                // `.background` jako `ShapeStyle` dziedziczy tło okna, a panel
-                // `MenuBarExtra` jest przezroczysty (vibrancy) — karta przejmowała
-                // jego półprzezroczystość i przez ostrzeżenie o nieodwracalnym
-                // ubiciu procesu prześwitywała lista pod spodem.
+                // `.background` as a `ShapeStyle` inherits the window background, and the
+                // `MenuBarExtra` panel is transparent (vibrancy) — the card picked up
+                // its translucency, and the list underneath showed through the warning about
+                // the irreversible kill of a process.
                 .background(
                     RoundedRectangle(cornerRadius: 10)
                         .fill(Color(nsColor: .windowBackgroundColor))
@@ -66,7 +66,7 @@ struct RootView: View {
     @State private var killTarget: KillSubject?
     @State private var pendingDeletion: [DiskItem]?
 
-    /// `initialTab` istnieje dla `ScreenRenderer` — w aplikacji zawsze startuje Przegląd.
+    /// `initialTab` exists for `ScreenRenderer` — in the app, Overview always starts first.
     init(engine: Engine, initialTab: Tab = .overview) {
         self.engine = engine
         _tab = State(initialValue: initialTab)
@@ -75,8 +75,8 @@ struct RootView: View {
     var body: some View {
         ZStack {
             popover
-            // Potwierdzenia leżą TU, nad całym popoverem, a nie w zakładce —
-            // inaczej da się przełączyć kartę z otwartym pytaniem i zostawić je wiszące.
+            // Confirmations live HERE, above the whole popover, and not in a tab —
+            // otherwise you could switch tabs with a question open and leave it dangling.
             if let subject = killTarget {
                 ModalLayer(dismiss: { killTarget = nil }) {
                     KillConfirmCard(subject: subject, engine: engine) { killTarget = nil }
@@ -132,14 +132,14 @@ struct RootView: View {
                     .background(Capsule().fill(.red))
             }
             Spacer()
-            // Jedyne miejsce, gdzie jest miejsce na ustawienia — i jedyne, którego potrzebują.
+            // The only place with room for settings — and the only one they need.
             Menu {
                 Picker(L("app.language"), selection: $localizer.current) {
                     ForEach(Lang.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 Divider()
-                // Domyślnie wyłączone. To jedyny przełącznik w aplikacji, który
-                // decyduje o tym, czy binarka w ogóle odezwie się do sieci.
+                // Off by default. This is the only switch in the app that
+                // decides whether the binary talks to the network at all.
                 Toggle(L("app.updates"), isOn: $updates.isEnabled)
                 Text(L("app.updates.note")).font(.caption2)
                 Divider()
@@ -166,7 +166,7 @@ struct RootView: View {
                 .foregroundStyle(.blue)
             }
             Spacer()
-            // Narzędzie do łapania żarłoków musi publicznie pokazywać własny rachunek.
+            // A tool for catching hogs has to publicly show its own bill.
             Text(L("app.selfcost", engine.selfCostMillis))
                 .font(.caption2).foregroundStyle(.tertiary)
         }

@@ -1,21 +1,21 @@
 import Foundation
 
-/// Deduplikacja, cooldown i lista ignorowanych.
-/// Jedno powiadomienie na znalezisko, nie jedno na próbkę.
+/// Deduplication, cooldown and the ignore list.
+/// One notification per finding, not one per sample.
 final class Policy {
     private var lastNotified: [String: Date] = [:]
     private let cooldown: TimeInterval
 
     init(cooldown: TimeInterval = 30 * 60) { self.cooldown = cooldown }
 
-    /// Filtruje surowe znaleziska przez listę ignorowanych.
+    /// Filters raw findings through the ignore list.
     func filter(_ findings: [Finding]) -> [Finding] {
         findings
             .filter { !IgnoreList.contains($0.command) }
             .sorted { ($0.severity, $0.reclaimBytes) > ($1.severity, $1.reclaimBytes) }
     }
 
-    /// Czy o tym znalezisku wolno powiadomić użytkownika systemowym powiadomieniem.
+    /// Whether the user may be notified about this finding with a system notification.
     func shouldNotify(_ finding: Finding, now: Date = Date()) -> Bool {
         guard finding.severity == .critical else { return false }
         if let last = lastNotified[finding.id], now.timeIntervalSince(last) < cooldown {

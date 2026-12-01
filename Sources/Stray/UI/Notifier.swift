@@ -4,12 +4,12 @@ import UserNotifications
 enum Notifier {
     private static var asked = false
 
-    /// Zgoda proszona LENIWIE — dopiero przy pierwszym znalezisku, które naprawdę
-    /// wymaga powiadomienia.
+    /// Permission is requested LAZILY — only at the first finding that really
+    /// needs a notification.
     ///
-    /// Pytanie przy każdym starcie było natrętne i bezcelowe: większość uruchomień
-    /// kończy się bez jednego alarmu, więc użytkownik płacił oknem dialogowym
-    /// za funkcję, z której nigdy nie skorzystał.
+    /// Asking on every launch was intrusive and pointless: most launches
+    /// end without a single alert, so the user paid with a dialog
+    /// for a feature they never used.
     private static func ensureAuthorized(_ then: @escaping @Sendable (Bool) -> Void) {
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
@@ -28,8 +28,8 @@ enum Notifier {
         }
     }
 
-    /// Powiadamiamy tylko o D1 (krytyczne). Reszta żyje cicho w popoverze,
-    /// bo narzędzie, które budzi co kwadrans, zostaje wyłączone po tygodniu.
+    /// We notify only about D1 (critical). The rest lives quietly in the popover,
+    /// because a tool that wakes you every fifteen minutes gets turned off within a week.
     static func post(_ finding: Finding) {
         ensureAuthorized { granted in
             guard granted else { return }

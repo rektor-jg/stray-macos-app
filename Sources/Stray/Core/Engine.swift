@@ -1,11 +1,11 @@
 import Foundation
 import SwiftUI
 
-/// Spina próbkowanie, detektory i politykę. Jedyny stan, który widzi UI.
+/// Ties together sampling, detectors and policy. The only state the UI sees.
 @MainActor
 final class Engine: ObservableObject {
-    /// Jedna instancja na aplikację — silnik startuje przy uruchomieniu procesu,
-    /// a nie przy pierwszym otwarciu okna.
+    /// One instance per app — the engine starts when the process launches,
+    /// not when the window is first opened.
     static let shared = Engine()
 
     @Published private(set) var findings: [Finding] = []
@@ -20,8 +20,8 @@ final class Engine: ObservableObject {
     @Published private(set) var isDeleting = false
     @Published var lastCleanup: (freed: UInt64, skipped: Int)?
 
-    /// Tryb demo: stan z `DemoState`, bez próbkowania i bez żadnych akcji na systemie.
-    /// PID-y i ścieżki w demo są zmyślone — sygnał albo kasowanie trafiłyby w coś prawdziwego.
+    /// Demo mode: state from `DemoState`, no sampling and no actions on the system.
+    /// PIDs and paths in the demo are made up — a signal or a deletion would hit something real.
     private(set) var isDemo = false
 
     private let sampler = Sampler()
@@ -32,22 +32,22 @@ final class Engine: ObservableObject {
     private var timer: Timer?
     private let queue = DispatchQueue(label: "app.stray.sampler", qos: .utility)
 
-    /// Osobna kolejka na akcje, które BLOKUJĄ wątek na sekundy.
+    /// A separate queue for actions that BLOCK the thread for seconds.
     ///
-    /// `ProcessActions.terminate` czeka do 5 s na KAŻDY proces z osobna (SIGTERM,
-    /// potem eskalacja do SIGKILL), a `sample` uruchamia zewnętrzny program na 2 s.
-    /// Na kolejce samplera — jednej, szeregowej — oznaczało to zamrożenie próbkowania
-    /// na czas całej akcji: ubicie aplikacji desktopowej z ośmioma procesami
-    /// pomocniczymi to do 45 s bez ani jednej próbki, z zegarem w UI stojącym w miejscu.
+    /// `ProcessActions.terminate` waits up to 5 s for EACH process individually (SIGTERM,
+    /// then escalation to SIGKILL), and `sample` launches an external program for 2 s.
+    /// On the sampler queue — a single, serial one — that meant freezing sampling
+    /// for the duration of the whole action: killing a desktop app with eight helper
+    /// processes is up to 45 s without a single sample, with the clock in the UI standing still.
     ///
-    /// Księga zostaje na kolejce samplera. Jej jednowątkowość jest jedynym, co czyni
-    /// dostęp do niej bezpiecznym, więc zapis wraca tam skokiem, a nie razem z akcją.
+    /// The ledger stays on the sampler queue. Its single-threadedness is the only thing that makes
+    /// access to it safe, so the write goes back there via a hop, not along with the action.
     private let actions = DispatchQueue(label: "app.stray.actions", qos: .userInitiated)
 
-    /// Śledzone procesy BEZ tych, które są już wyżej jako znalezisko.
+    /// Tracked processes WITHOUT those already shown above as a finding.
     ///
-    /// Ten sam proces w dwóch sekcjach jednego ekranu czyta się jak dwa problemy,
-    /// a znalezisko mówi o nim wszystko, co mówi wiersz listy, i jeszcze dlaczego.
+    /// The same process in two sections of one screen reads as two problems,
+    /// and the finding says everything the list row says, plus why.
     var trackedOther: [TrackedProcess] {
         let flagged = Set(findings.map(\.pid))
         return tracked.filter { !flagged.contains($0.pid) }
@@ -60,13 +60,13 @@ final class Engine: ObservableObject {
         findings.reduce(0) { $0 + $1.reclaimBytes }
     }
 
-    /// Znaleziska pogrupowane po sesji, która je zostawiła.
+    /// Findings grouped by the session that left them.
     ///
-    /// „2 sieroty, 818 MB" mówi, co posprzątać. „Sesja ttys000 zostawiła 2 serwery,
-    /// 818 MB — nadal działa" mówi, kto śmieci. Ubicie sieroty nie powstrzyma sesji
-    /// przed zostawieniem następnej, więc użytkownik musi widzieć źródło.
+    /// "2 orphans, 818 MB" says what to clean up. "Session ttys000 left 2 servers,
+    /// 818 MB — still running" says who is making the mess. Killing an orphan won't stop the session
+    /// from leaving the next one, so the user has to see the source.
     struct SourceGroup: Identifiable {
-        let source: SessionSource?      // nil = pochodzenie nieznane
+        let source: SessionSource?      // nil = origin unknown
         let findings: [Finding]
         var id: String { source?.id ?? "unknown" }
         var reclaimBytes: UInt64 { findings.reduce(0) { $0 + $1.reclaimBytes } }
@@ -81,13 +81,13 @@ final class Engine: ObservableObject {
         return buckets.values
             .map { SourceGroup(source: $0.0, findings: $0.1) }
             .sorted { a, b in
-                // znane źródła przed nieznanymi, potem po wielkości
+                // known sources before unknown ones, then by size
                 if (a.source == nil) != (b.source == nil) { return a.source != nil }
                 return a.reclaimBytes > b.reclaimBytes
             }
     }
 
-    /// Rekomendacje posortowane od najbardziej wartych działania.
+    /// Recommendations sorted from most worth acting on.
     var actionable: [(Finding, Advice)] {
         findings
             .map { ($0, Advisor.advise(finding: $0, isAgentItself: AgentSignatures.isAgent($0.title))) }
@@ -97,7 +97,7 @@ final class Engine: ObservableObject {
 
     func start() {
         tick()
-        // Skan dyskowy trwa ~20 s, więc raz na starcie w tle i dalej na żądanie.
+        // The disk scan takes ~20 s, so once at startup in the background and then on demand.
         scanDisk()
         timer = Timer.scheduledTimer(withTimeInterval: Sampler.interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
@@ -106,7 +106,7 @@ final class Engine: ObservableObject {
 
     func stop() { timer?.invalidate(); timer = nil }
 
-    /// Zamiast `start()`: ładuje stały stan demo i nic poza tym.
+    /// Instead of `start()`: loads the fixed demo state and nothing else.
     func startDemo() {
         isDemo = true
         let d = DemoState.make()
@@ -144,9 +144,9 @@ final class Engine: ObservableObject {
                 self.live = live
                 self.today = today
                 self.weekCPUHours = week
-                // Ikona ma WŁASNY obiekt i publikuje się tylko przy zmianie stanu —
-                // patrz `MenuBarState`. Dopóki czytał ją `StrayApp` wprost z silnika,
-                // każdy takt przebudowywał scenę `MenuBarExtra`.
+                // The icon has its OWN object and publishes only when the state changes —
+                // see `MenuBarState`. While `StrayApp` read it straight from the engine,
+                // every tick rebuilt the `MenuBarExtra` scene.
                 MenuBarState.shared.update(findings: self.findings)
                 self.notifyIfNeeded()
             }
@@ -159,18 +159,18 @@ final class Engine: ObservableObject {
         }
     }
 
-    // MARK: - akcje z UI
+    // MARK: - actions from the UI
 
-    /// Ubicie — JEDNA ścieżka dla obu list.
+    /// Kill — ONE path for both lists.
     ///
-    /// Wcześniej były dwie, identyczne co do treści, różniące się tylko tym, skąd brały
-    /// bajty. Dwie kopie tego samego znaczyły dwa miejsca do poprawienia i jedno,
-    /// o którym się zapomni.
+    /// Previously there were two, identical in content, differing only in where they got the
+    /// bytes from. Two copies of the same thing meant two places to fix and one
+    /// that gets forgotten.
     ///
-    /// Wołane WYŁĄCZNIE z `KillConfirmCard`. Nie ma w programie drugiej drogi
-    /// do wysłania sygnału i nie powinno być: każdy przycisk „Ubij" otwiera pytanie.
+    /// Called EXCLUSIVELY from `KillConfirmCard`. There is no second way in the program
+    /// to send a signal, and there shouldn't be: every "Kill" button opens a confirmation.
     func kill(_ subject: KillSubject) {
-        // Demo: wiersz znika jak po prawdziwym ubiciu, ale żaden sygnał nie wychodzi.
+        // Demo: the row disappears as after a real kill, but no signal goes out.
         if isDemo {
             tracked.removeAll { $0.pid == subject.pid }
             findings.removeAll { $0.pid == subject.pid }
@@ -191,8 +191,8 @@ final class Engine: ObservableObject {
         }
     }
 
-    /// Kasowanie idzie przez DiskActions, które re-waliduje każdą pozycję tuż przed
-    /// usunięciem — raport może mieć kilkanaście minut, a świat mógł się zmienić.
+    /// Deletion goes through DiskActions, which re-validates every item right before
+    /// removal — a report can be several minutes old, and the world may have changed.
     func deleteDisk(_ items: [DiskItem], permanent: Bool) {
         guard !items.isEmpty, !isDeleting else { return }
         if isDemo {
@@ -247,14 +247,14 @@ final class Engine: ObservableObject {
     }
 
     func ignore(_ finding: Finding) {
-        // Lista ignorowanych jest trwała — demo nie ma prawa jej zaśmiecać.
+        // The ignore list is persistent — the demo has no right to pollute it.
         if !isDemo { IgnoreList.add(finding.command) }
         findings.removeAll { $0.id == finding.id }
     }
 
-    /// Buduje raport i wkłada do schowka. Dla D1 dokłada stos z `sample`.
+    /// Builds the report and puts it on the clipboard. For D1 it adds a stack from `sample`.
     func copyReport(_ finding: Finding) {
-        // `sample` na zmyślonym PID-zie trafiłby w cudzy proces.
+        // `sample` on a made-up PID would hit someone else's process.
         guard !isDemo else { return }
         actions.async {
             let stack = finding.detector == .spinner

@@ -1,22 +1,21 @@
 import Foundation
 
-/// Procesy, o które użytkownik prosił, żeby więcej nie pytać.
+/// Processes the user asked not to be asked about again.
 ///
-/// Trwałe między uruchomieniami, więc zapis idzie na dysk — i właśnie dlatego
-/// odcisk jest maskowany PRZED zapisaniem. Bez tego `--token=ghp_…` z linii poleceń
-/// zostawałby w pliku plist w jawnej postaci na zawsze.
+/// Persistent across launches, so it is written to disk — and that is exactly why
+/// the fingerprint is masked BEFORE it is saved. Without that, `--token=ghp_…` from
+/// the command line would stay in the plist file in plain form forever.
 enum IgnoreList {
 
     private static let defaultsKey = "stray.ignoredCommands"
 
-    /// Odciski trzymane w pamięci.
+    /// Fingerprints held in memory.
     ///
-    /// `Policy.filter` woła `contains` dla KAŻDEGO znaleziska w KAŻDYM takcie, a każde
-    /// wywołanie budowało `Set` od nowa z `UserDefaults` i przepuszczało linię poleceń
-    /// przez 44 wzorce maskowania. ZMIERZONE: 0,075 ms na wywołanie — przy dziesięciu
-    /// znaleziskach 0,025% rdzenia, czyli prawie cały budżet, którym stopka chwali się
-    /// jako kosztem własnym CAŁEJ aplikacji. Lista zmienia się wyłącznie przez `add`,
-    /// więc odczyt z dysku przy każdym takcie nie kupował niczego.
+    /// `Policy.filter` calls `contains` for EVERY finding on EVERY tick, and each call
+    /// rebuilt the `Set` from `UserDefaults` and ran the command line through 44 masking
+    /// patterns. MEASURED: 0.075 ms per call — with ten findings that is 0.025% of a core,
+    /// i.e. almost the whole budget the footer advertises as the cost of the ENTIRE app.
+    /// The list changes only through `add`, so reading from disk on every tick bought nothing.
     private static let lock = NSLock()
     private static var cache: Set<String>?
 
@@ -33,12 +32,12 @@ enum IgnoreList {
         current.insert(fingerprint(command))
         lock.lock()
         UserDefaults.standard.set(Array(current), forKey: defaultsKey)
-        cache = current            // zapis i pamięć podręczna zmieniają się razem
+        cache = current            // the write and the cache change together
         lock.unlock()
     }
 
-    /// Wyrzuca pamięć podręczną. Potrzebne tam, gdzie `UserDefaults` zmienia się
-    /// z pominięciem `add` — czyli w testach.
+    /// Drops the cache. Needed wherever `UserDefaults` changes bypassing `add` —
+    /// that is, in tests.
     static func invalidate() {
         lock.lock(); cache = nil; lock.unlock()
     }
@@ -47,16 +46,16 @@ enum IgnoreList {
         all().contains(fingerprint(command))
     }
 
-    /// Odcisk odporny na zmianę PID-a i ścieżek tymczasowych — inaczej "ignoruj ten proces"
-    /// przestawałoby działać po każdym restarcie serwera.
+    /// A fingerprint that is robust to changes of PID and temporary paths — otherwise
+    /// "ignore this process" would stop working after every server restart.
     ///
-    /// Maskowanie PRZED zapisem jest tu obowiązkowe, nie kosmetyczne: ta wartość ląduje
-    /// w UserDefaults, czyli w pliku plist na dysku, który przeżywa aplikację i którego
-    /// użytkownik nigdy nie ogląda. Bez tego `--token=ghp_…` z linii poleceń zostawałby
-    /// tam w jawnej postaci na zawsze.
+    /// Masking BEFORE saving is mandatory here, not cosmetic: this value lands in
+    /// UserDefaults, i.e. a plist file on disk that outlives the app and that the user
+    /// never looks at. Without it, `--token=ghp_…` from the command line would stay there
+    /// in plain form forever.
     ///
-    /// Efekt uboczny jest pożądany: dwie komendy różniące się wyłącznie tokenem dają
-    /// ten sam odcisk, więc "ignoruj" przeżywa rotację klucza.
+    /// The side effect is desirable: two commands that differ only in the token produce
+    /// the same fingerprint, so "ignore" survives key rotation.
     private static func fingerprint(_ command: String) -> String {
         SecretMasker.mask(command.split(separator: " ").prefix(4).joined(separator: " "))
     }

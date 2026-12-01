@@ -1,15 +1,15 @@
 import XCTest
 @testable import Stray
 
-/// Testy barier kasowania. Błąd w tym pliku oznacza utratę cudzych danych,
-/// więc każda bariera ma własny test, a nie jeden test „ogólnie działa".
+/// Tests for the deletion guards. A bug here means losing someone else's data,
+/// so every guard gets its own test instead of one "works in general" test.
 final class DiskActionsTests: XCTestCase {
 
     private var sandbox: URL!
 
     override func setUpWithError() throws {
-        // ~/.cache jest jednym z dozwolonych korzeni, więc testy działają
-        // w tej samej piaskownicy co produkcja — a nie obok niej.
+        // ~/.cache is one of the allowed roots, so the tests run
+        // in the same sandbox as production — not next to it.
         sandbox = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".cache/stray-tests-\(getpid())")
         try FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
@@ -27,56 +27,56 @@ final class DiskActionsTests: XCTestCase {
                  note: "", suggestedCommand: nil)
     }
 
-    // MARK: - kolejność listy
+    // MARK: - list order
 
-    /// Lista dyskowa jest w praktyce rekomendacją: użytkownik czyta od góry i kasuje
-    /// od góry. Sortowanie wyłącznie po rozmiarze stawiało więc na pierwszym miejscu
-    /// największy cache npm — pozycję WYWNIOSKOWANĄ z poszlak — a zmierzone katalogi
-    /// agenta spychało niżej. Pewniaki mają być na górze niezależnie od rozmiaru.
+    /// The disk list is in practice a recommendation: the user reads from the top and
+    /// deletes from the top. Sorting by size alone therefore put the largest npm cache
+    /// first — an entry INFERRED from circumstantial evidence — and pushed the measured
+    /// agent directories down. Sure things belong on top regardless of size.
     func testMeasuredItemsComeFirstRegardlessOfSize() {
         var report = DiskReport()
         report.items = [
-            item(path: "/a", bytes: 40_000_000_000, confidence: .inferred),   // największe
-            item(path: "/b", bytes: 1_048_576, confidence: .measured),        // najmniejsze
+            item(path: "/a", bytes: 40_000_000_000, confidence: .inferred),   // largest
+            item(path: "/b", bytes: 1_048_576, confidence: .measured),        // smallest
             item(path: "/c", bytes: 5_000_000_000, confidence: .traced),
         ]
 
         let groups = report.groupedByConfidence()
 
         XCTAssertEqual(groups.map(\.0), [.measured, .traced, .inferred],
-                       "zmierzone na górze, wywnioskowane na dole")
+                       "measured on top, inferred at the bottom")
         XCTAssertEqual(groups.first?.1.first?.path, "/b",
-                       "najmniejsza zmierzona pozycja bije 40 GB wywnioskowanych")
+                       "the smallest measured entry beats 40 GB of inferred ones")
     }
 
-    /// Puste poziomy nie mają prawa zostawiać pustych nagłówków na ekranie.
+    /// Empty tiers must never leave empty headers on screen.
     func testEmptyConfidenceTiersAreOmitted() {
         var report = DiskReport()
         report.items = [item(path: "/a", confidence: .measured)]
         XCTAssertEqual(report.groupedByConfidence().map(\.0), [.measured])
     }
 
-    // MARK: - bariera 1: tylko oznaczone jako bezpieczne
+    // MARK: - guard 1: only items marked safe
 
     func testRefusesItemNotMarkedSafe() {
         let target = sandbox.appendingPathComponent("x")
         try? FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
         XCTAssertThrowsError(try DiskActions.validate(item(path: target.path, safe: false))) {
             guard case DiskActionError.notDeletable = $0 else {
-                return XCTFail("zła przyczyna: \($0)")
+                return XCTFail("wrong reason: \($0)")
             }
         }
     }
 
-    // MARK: - bariera 2: piaskownica ścieżek
+    // MARK: - guard 2: path sandbox
 
     func testRefusesPathOutsideSandbox() {
-        // Katalog istnieje i jest „bezpieczny", ale leży poza dozwolonymi korzeniami.
+        // The directory exists and is "safe", but it lies outside the allowed roots.
         let outside = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Documents").path
         XCTAssertThrowsError(try DiskActions.validate(item(path: outside))) {
             guard case DiskActionError.outsideSandbox = $0 else {
-                return XCTFail("zła przyczyna: \($0)")
+                return XCTFail("wrong reason: \($0)")
             }
         }
     }
@@ -84,11 +84,11 @@ final class DiskActionsTests: XCTestCase {
     func testRefusesSystemPaths() {
         for path in ["/System/Library", "/usr/bin", "/"] {
             XCTAssertThrowsError(try DiskActions.validate(item(path: path)),
-                                 "nie wolno tknąć \(path)")
+                                 "must not touch \(path)")
         }
     }
 
-    // MARK: - bariera 3: dowiązania
+    // MARK: - guard 3: symlinks
 
     func testRefusesSymlink() throws {
         let real = sandbox.appendingPathComponent("real")
@@ -97,18 +97,18 @@ final class DiskActionsTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
 
         XCTAssertThrowsError(try DiskActions.validate(item(path: link.path))) {
-            guard case DiskActionError.symlink = $0 else { return XCTFail("zła przyczyna: \($0)") }
+            guard case DiskActionError.symlink = $0 else { return XCTFail("wrong reason: \($0)") }
         }
         XCTAssertTrue(FileManager.default.fileExists(atPath: real.path),
-                      "cel dowiązania musi pozostać nietknięty")
+                      "the symlink target must stay untouched")
     }
 
-    // MARK: - bariera 4: martwy artefakt musi być nadal martwy
+    // MARK: - guard 4: a dead artifact must still be dead
 
     func testRefusesDeadArtifactWhoseProjectReturned() throws {
         let derived = sandbox.appendingPathComponent("Runner-abc")
         try FileManager.default.createDirectory(at: derived, withIntermediateDirectories: true)
-        // WorkspacePath wskazuje na katalog, który ISTNIEJE — projekt wrócił
+        // WorkspacePath points to a directory that EXISTS — the project is back
         let plist: [String: Any] = ["WorkspacePath": sandbox.path]
         let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
         try data.write(to: derived.appendingPathComponent("info.plist"))
@@ -117,7 +117,7 @@ final class DiskActionsTests: XCTestCase {
             try DiskActions.validate(item(path: derived.path, category: .deadArtifact))
         ) {
             guard case DiskActionError.projectCameBack = $0 else {
-                return XCTFail("zła przyczyna: \($0)")
+                return XCTFail("wrong reason: \($0)")
             }
         }
     }
@@ -125,20 +125,20 @@ final class DiskActionsTests: XCTestCase {
     func testAllowsDeadArtifactWhoseProjectIsReallyGone() throws {
         let derived = sandbox.appendingPathComponent("Runner-def")
         try FileManager.default.createDirectory(at: derived, withIntermediateDirectories: true)
-        let plist: [String: Any] = ["WorkspacePath": "/nie/ma/takiej/sciezki/App.xcworkspace"]
+        let plist: [String: Any] = ["WorkspacePath": "/no/such/path/App.xcworkspace"]
         let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
         try data.write(to: derived.appendingPathComponent("info.plist"))
 
         XCTAssertNoThrow(try DiskActions.validate(item(path: derived.path, category: .deadArtifact)))
     }
 
-    // MARK: - ochrona trwającej sesji
+    // MARK: - protecting a running session
 
     func testFreshDirectoryIsNotStale() throws {
         let fresh = sandbox.appendingPathComponent("active-session")
         try FileManager.default.createDirectory(at: fresh, withIntermediateDirectories: true)
         XCTAssertFalse(DiskActions.isStale(fresh.path),
-                       "katalog tknięty przed chwilą należy do trwającej sesji")
+                       "a directory touched a moment ago belongs to a running session")
     }
 
     func testOldDirectoryIsStale() throws {
@@ -149,23 +149,23 @@ final class DiskActionsTests: XCTestCase {
         XCTAssertTrue(DiskActions.isStale(old.path))
     }
 
-    /// Regresja z życia: w chwili pisania tego kodu w katalogu scratchpadów leżał
-    /// katalog sesji zmodyfikowany 37 minut wcześniej — czyli trwającej.
+    /// Regression from real life: when this code was written, the scratchpad directory
+    /// held a session directory modified 37 minutes earlier — i.e. a running one.
     func testScratchpadRootDetection() {
         XCTAssertTrue(DiskActions.isScratchpadRoot("/private/tmp/claude-501"))
         XCTAssertFalse(DiskActions.isScratchpadRoot("/private/tmp/claude-501/-Users-someone"),
-                       "podkatalog sesji to nie korzeń — kasowanie idzie po dzieciach")
+                       "a session subdirectory is not a root — deletion goes by children")
     }
 
-    /// Regresja z próby na sucho: `standardizingPath` zamieniał `/private/tmp` na `/tmp`,
-    /// przez co piaskownica odrzucała katalog scratchpadów, który sama wskazała jako
-    /// bezpieczny do usunięcia.
+    /// Regression from a dry run: `standardizingPath` turned `/private/tmp` into `/tmp`,
+    /// so the sandbox rejected the scratchpad directory that it had itself marked as
+    /// safe to delete.
     func testScratchpadRootPassesSandbox() throws {
         let root = "/private/tmp/claude-501"
         try XCTSkipUnless(FileManager.default.fileExists(atPath: root),
-                          "brak katalogu scratchpadów na tej maszynie")
+                          "no scratchpad directory on this machine")
         XCTAssertNoThrow(try DiskActions.validate(item(path: root)),
-                         "katalog scratchpadów musi przechodzić piaskownicę")
+                         "the scratchpad directory must pass the sandbox")
     }
 
     func testNormalizeUnifiesTmpForms() {
@@ -179,7 +179,7 @@ final class DiskActionsTests: XCTestCase {
         XCTAssertFalse(DiskActions.isScratchpadRoot("/private/tmp/claude-501/-Users-someone"))
     }
 
-    // MARK: - faktyczne usunięcie
+    // MARK: - actual deletion
 
     func testPermanentDeleteRemovesAndReportsBytes() throws {
         let victim = sandbox.appendingPathComponent("junk")
@@ -193,9 +193,9 @@ final class DiskActionsTests: XCTestCase {
 
     func testValidateRejectsVanishedItem() {
         XCTAssertThrowsError(
-            try DiskActions.validate(item(path: sandbox.appendingPathComponent("brak").path))
+            try DiskActions.validate(item(path: sandbox.appendingPathComponent("missing").path))
         ) {
-            guard case DiskActionError.vanished = $0 else { return XCTFail("zła przyczyna: \($0)") }
+            guard case DiskActionError.vanished = $0 else { return XCTFail("wrong reason: \($0)") }
         }
     }
 }

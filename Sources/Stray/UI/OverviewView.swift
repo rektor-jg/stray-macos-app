@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// Pierwszy ekran odpowiada na jedno pytanie: ile AI zabiera mi z systemu.
+/// The first screen answers one question: how much is AI taking from my system.
 ///
-/// Metodologia jest tu widoczna celowo. Łatwo pokazać wielką liczbę i skłamać —
-/// dlatego to, co zmierzone, nigdy nie jest sumowane z tym, co wywnioskowane,
-/// bez wyraźnej etykiety przy każdej pozycji.
+/// The methodology is visible here on purpose. It is easy to show a big number and lie —
+/// which is why what was measured is never summed with what was inferred,
+/// without a clear label on every item.
 struct OverviewView: View {
     @ObservedObject var engine: Engine
-    /// Potwierdzenie żyje w `RootView`, nad całym popoverem — patrz `ModalLayer`.
+    /// The confirmation lives in `RootView`, above the whole popover — see `ModalLayer`.
     @Binding var killTarget: KillSubject?
 
     var body: some View {
@@ -23,7 +23,7 @@ struct OverviewView: View {
         }
     }
 
-    // MARK: - teraz
+    // MARK: - now
 
     private var nowSection: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -55,7 +55,7 @@ struct OverviewView: View {
         }
     }
 
-    // MARK: - dziś
+    // MARK: - today
 
     private var todaySection: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -75,14 +75,14 @@ struct OverviewView: View {
         }
     }
 
-    /// Uczciwa etykieta zamiast „od północy": ile z dzisiejszej doby Stray realnie widział.
+    /// An honest label instead of "since midnight": how much of today's day Stray actually saw.
     private var observedLabel: String {
         let seconds = Int(engine.today.observedSeconds)
         let time = seconds < 3600 ? "\(seconds / 60) min" : "\(seconds / 3600) h \((seconds % 3600) / 60) min"
         return "\(time) · \(Int(engine.today.coverage * 100))%"
     }
 
-    // MARK: - co warto wyłączyć
+    // MARK: - what's worth turning off
 
     private var adviceSection: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -95,8 +95,8 @@ struct OverviewView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 5) {
                             Text(finding.title).font(.callout).bold()
-                            // Wyciek nie ma nic „do odzyskania" (reclaimBytes == 0) — napis
-                            // „0 KB" przy pozycji z listy „warto wyłączyć" czytał się jak błąd.
+                            // A leak has nothing "to reclaim" (reclaimBytes == 0) — a "0 KB" label
+                            // on an item from the "worth turning off" list read like an error.
                             if finding.reclaimBytes > 0 {
                                 Text(byteString(finding.reclaimBytes))
                                     .font(.caption2)
@@ -115,7 +115,7 @@ struct OverviewView: View {
         }
     }
 
-    // MARK: - dysk
+    // MARK: - disk
 
     private func diskSummary(_ report: DiskReport) -> some View {
         VStack(alignment: .leading, spacing: 6) {

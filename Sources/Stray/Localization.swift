@@ -1,10 +1,10 @@
 import Foundation
 
-/// Język interfejsu.
+/// Interface language.
 ///
-/// Domyślnie `.system` — macOS sam wybiera lokalizację z listy preferowanych języków
-/// użytkownika, więc żaden przełącznik nie jest potrzebny. Nadpisanie istnieje tylko
-/// na wypadek, gdy ktoś chce wymusić język inny niż systemowy.
+/// The default is `.system` — macOS picks the localization from the user's list of
+/// preferred languages on its own, so no switch is needed. The override exists only
+/// for when someone wants to force a language other than the system one.
 enum Lang: String, CaseIterable {
     case system, en, pl
 
@@ -51,12 +51,12 @@ final class Localizer: ObservableObject {
     }
 }
 
-/// Skrót na tłumaczenie. Krótki celowo — pojawia się w kodzie kilkaset razy.
+/// Shortcut for a translation. Deliberately short — it appears in the code several hundred times.
 func L(_ key: String) -> String {
     NSLocalizedString(key, bundle: Localizer.bundle, comment: "")
 }
 
-/// Wersja z argumentami formatu.
+/// The version with format arguments.
 func L(_ key: String, _ args: CVarArg...) -> String {
     String(format: NSLocalizedString(key, bundle: Localizer.bundle, comment: ""), arguments: args)
 }

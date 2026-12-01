@@ -1,8 +1,8 @@
 import Foundation
 
-/// Metadane procesu — zbierane raz, przy pierwszym zobaczeniu.
-/// `command` pochodzi z KERN_PROCARGS2, który jest znacząco droższy niż proc_pidinfo,
-/// więc nie wolno go czytać w każdej próbce.
+/// Process metadata — collected once, when the process is first seen.
+/// `command` comes from KERN_PROCARGS2, which is significantly more expensive than proc_pidinfo,
+/// so it must not be read on every sample.
 struct ProcMeta: Sendable, Identifiable {
     let pid: Int32
     let uid: uid_t
@@ -11,32 +11,32 @@ struct ProcMeta: Sendable, Identifiable {
     let startedAt: Date
     let firstSeenAt: Date
 
-    /// PPID z chwili, gdy proces był widziany po raz PIERWSZY.
+    /// The PPID from the moment the process was seen for the FIRST time.
     ///
-    /// To jest sedno atrybucji: gdy rodzic umrze, launchd przepisze `ppid` na 1
-    /// i informacja o tym, kto ten proces uruchomił, przepada bezpowrotnie.
-    /// Skoro próbkujemy w sposób ciągły, widzieliśmy ten proces jeszcze za życia rodzica.
+    /// This is the crux of attribution: once the parent dies, launchd rewrites `ppid` to 1
+    /// and the information about who launched this process is lost for good.
+    /// Since we sample continuously, we saw this process while its parent was still alive.
     let originalPPID: Int32
-    /// Łańcuch przodków (nazwy) z chwili pierwszego zobaczenia, od rodzica w górę.
+    /// The chain of ancestors (names) from the moment of first sighting, from the parent upwards.
     let originalAncestry: [String]
 
-    /// Ślad odczytany ze środowiska procesu. Ma pierwszeństwo przed linią przodków,
-    /// bo jest pomiarem, a nie wnioskiem — i przeżywa osierocenie.
+    /// A trace read from the process's environment. It takes precedence over the ancestry chain,
+    /// because it is a measurement, not an inference — and it survives orphaning.
     let agentEnv: ProcScanner.AgentEnv?
 
-    /// Terminal sterujący z chwili pierwszego zobaczenia; `nil` = brak (`??` w `ps`).
+    /// The controlling terminal from the moment of first sighting; `nil` = none (`??` in `ps`).
     let tty: String?
 
-    /// Czy to narzędzie deweloperskie z linii poleceń, którego osierocenie jest podejrzane
-    /// — policzone RAZ, przy pierwszym zobaczeniu procesu.
+    /// Whether this is a command-line developer tool whose orphaning is suspicious
+    /// — computed ONCE, when the process is first seen.
     ///
-    /// `command` nie zmienia się przez całe życie procesu, więc odpowiedź też nie.
-    /// Liczenie jej w każdym takcie oznaczało dzielenie tych samych linii poleceń
-    /// na te same słowa 500 razy na takt, w czterech różnych miejscach programu.
+    /// `command` does not change for the whole life of the process, so neither does the answer.
+    /// Computing it on every tick meant splitting the same command lines
+    /// into the same words 500 times per tick, in four different places in the program.
     let isOrphanableDevTool: Bool
 
-    /// Pole wyliczane jest TUTAJ, a nie przekazywane z zewnątrz — inaczej dałoby się
-    /// zbudować `ProcMeta`, którego klasyfikacja przeczy jego własnej linii poleceń.
+    /// The field is computed HERE rather than passed in from outside — otherwise it would be possible to
+    /// build a `ProcMeta` whose classification contradicts its own command line.
     init(pid: Int32, uid: uid_t, name: String, command: String,
          startedAt: Date, firstSeenAt: Date, originalPPID: Int32,
          originalAncestry: [String], agentEnv: ProcScanner.AgentEnv?, tty: String?) {
@@ -56,23 +56,23 @@ struct ProcMeta: Sendable, Identifiable {
 
     var id: Int32 { pid }
 
-    /// Do której sesji agenta należy ten proces.
+    /// Which agent session this process belongs to.
     ///
-    /// Kolejność jest tu istotna: środowisko bije linię przodków, bo jest faktem
-    /// odczytanym z procesu, a nie wnioskiem z drzewa, które mogło się rozpaść.
+    /// The order matters here: the environment beats the ancestry chain, because it is a fact
+    /// read from the process, not an inference from a tree that may have fallen apart.
     var agentSession: String? {
         if let env = agentEnv { return env.vendor }
         return originalAncestry.first { AgentSignatures.isAgent($0) }
     }
 
-    /// Skąd wiemy o przynależności do sesji — wprost wpływa na to,
-    /// co wolno nam napisać użytkownikowi.
+    /// How we know about the session membership — it directly affects
+    /// what we are allowed to tell the user.
     var agentConfidence: Confidence? {
         if agentEnv != nil { return .measured }
         return agentSession != nil ? .traced : nil
     }
 
-    /// Czytelny opis sesji: identyfikator, jeśli jest, inaczej PID.
+    /// A readable session description: the identifier if there is one, otherwise the PID.
     var sessionLabel: String? {
         guard let env = agentEnv else { return agentSession }
         if let id = env.sessionID { return "\(env.vendor) \(id.prefix(8))" }
@@ -81,42 +81,42 @@ struct ProcMeta: Sendable, Identifiable {
     }
 }
 
-/// Stan gniazd w jednej chwili.
+/// Socket state at a single point in time.
 struct SocketSample: Sendable {
     let at: Date
     let ports: [Int]
     let established: Int
 }
 
-/// Szereg czasowy — same liczby, bez Stringów. Trzymany w buforze pierścieniowym,
-/// więc każdy bajt na próbkę mnoży się przez ~750 procesów × 120 próbek.
+/// A time series — numbers only, no Strings. Kept in a ring buffer,
+/// so every byte per sample is multiplied by ~750 processes × 120 samples.
 struct ProcMetrics: Sendable {
     let at: Date
     let ppid: Int32
     let threads: Int32
-    let cpuNanos: UInt64        // user + system, narastająco
+    let cpuNanos: UInt64        // user + system, cumulative
     let rss: UInt64
-    let diskRead: UInt64        // narastająco
-    let diskWritten: UInt64     // narastająco
-    let wakeups: UInt64         // interrupt + idle, narastająco
-    let contextSwitches: Int32  // narastająco
+    let diskRead: UInt64        // cumulative
+    let diskWritten: UInt64     // cumulative
+    let wakeups: UInt64         // interrupt + idle, cumulative
+    let contextSwitches: Int32  // cumulative
 }
 
-/// Okno obserwacji jednego procesu — wejście dla detektorów.
+/// An observation window for a single process — the input for the detectors.
 struct ProcWindow: Sendable {
     let meta: ProcMeta
-    let samples: [ProcMetrics]   // rosnąco po czasie
+    let samples: [ProcMetrics]   // ascending by time
 
-    /// Potomkowie procesu wraz z ich RSS.
+    /// The process's descendants along with their RSS.
     ///
-    /// Konieczne, bo `npm exec next dev` to w rzeczywistości łańcuch npm → node → next-server,
-    /// w którym proces widoczny na szczycie trzyma 56 MB, a jego wnuk 531 MB.
-    /// Mierzenie samego korzenia zaniża odzysk dziesięciokrotnie i — co gorsza —
-    /// ubicie samego korzenia osierociłoby dzieci jeszcze bardziej.
+    /// Necessary, because `npm exec next dev` is really a chain npm → node → next-server,
+    /// in which the process visible at the top holds 56 MB and its grandchild 531 MB.
+    /// Measuring only the root understates the reclaimable memory tenfold and — worse —
+    /// killing only the root would orphan the children even further.
     let descendants: [Int32]
     let subtreeRSS: UInt64
 
-    /// Historia gniazd. Pusta dla procesów, które nie są kandydatami.
+    /// Socket history. Empty for processes that are not candidates.
     let socketHistory: [SocketSample]
 
     var latest: ProcMetrics? { samples.last }
@@ -131,20 +131,20 @@ struct ProcWindow: Sendable {
         (latest?.at ?? Date()).timeIntervalSince(meta.startedAt)
     }
 
-    /// Średnie zużycie CPU w oknie, w procentach jednego rdzenia.
+    /// Average CPU usage over the window, as a percentage of one core.
     var cpuPercent: Double {
         guard let a = oldest, let b = latest, span > 0 else { return 0 }
         let dCPU = Double(b.cpuNanos &- a.cpuNanos)
         return dCPU / (span * 1_000_000_000) * 100
     }
 
-    /// Zużycie CPU z DWÓCH OSTATNICH próbek — „teraz", nie średnia z okna.
+    /// CPU usage from the LAST TWO samples — "now", not the window average.
     ///
-    /// `cpuPercent` uśrednia po całym oknie, a okno ma do 6 minut (120 próbek × 3 s),
-    /// bo detektory pytają „czy to pali procesor OD DAWNA". Lista śledzonych pyta
-    /// o coś przeciwnego: „co zżera CPU W TEJ CHWILI". Proces, który przez 10 sekund
-    /// trzymał 100%, w średniej z sześciu minut ma 3% — czyli w kolumnie widać zero
-    /// dokładnie wtedy, gdy dzieje się coś ciekawego.
+    /// `cpuPercent` averages over the whole window, and the window spans up to 6 minutes (120 samples × 3 s),
+    /// because the detectors ask "has this been burning CPU FOR A WHILE". The tracked list asks
+    /// the opposite: "what is eating CPU RIGHT NOW". A process that held 100% for
+    /// 10 seconds shows 3% in a six-minute average — so the column shows zero
+    /// exactly when something interesting is happening.
     var recentCPUPercent: Double {
         guard samples.count >= 2 else { return cpuPercent }
         let a = samples[samples.count - 2]
@@ -169,7 +169,7 @@ struct ProcWindow: Sendable {
         return b.contextSwitches &- a.contextSwitches
     }
 
-    /// Czy proces przez cały czas obserwacji miał dokładnie jeden wątek.
+    /// Whether the process had exactly one thread throughout the whole observation.
     var singleThreadedThroughout: Bool {
         !samples.isEmpty && samples.allSatisfy { $0.threads == 1 }
     }
@@ -178,17 +178,17 @@ struct ProcWindow: Sendable {
 
     var listeningPorts: [Int] { socketHistory.last?.ports ?? [] }
 
-    /// Ile połączeń było w szczycie obserwacji.
+    /// How many connections there were at the peak of the observation.
     ///
-    /// Pojedynczy odczyt w chwili kliknięcia nie odróżnia serwera, z którego ktoś
-    /// korzysta, od takiego, w którym wisi zapomniany websocket. Maksimum z całego
-    /// okna odróżnia: przez dziesięć minut prawdziwej pracy połączenia się pojawiają.
+    /// A single reading at the moment of the click cannot tell a server someone is
+    /// using from one holding a forgotten websocket. The maximum over the whole
+    /// window can: over ten minutes of real work, connections do appear.
     var peakEstablished: Int { socketHistory.map(\.established).max() ?? 0 }
 
-    /// Czy przez CAŁE okno nie było ani jednego połączenia.
+    /// Whether there was not a single connection during the ENTIRE window.
     var neverConnected: Bool { !socketHistory.isEmpty && peakEstablished == 0 }
 
-    /// Jak długo trwa obserwacja gniazd tego procesu.
+    /// How long the observation of this process's sockets has been going on.
     var socketWindowSpan: TimeInterval {
         guard let a = socketHistory.first, let b = socketHistory.last else { return 0 }
         return b.at.timeIntervalSince(a.at)
@@ -196,21 +196,21 @@ struct ProcWindow: Sendable {
 
     var rssMB: Double { Double(latest?.rss ?? 0) / 1_048_576 }
 
-    /// Pamięć całego poddrzewa — tyle realnie wróci po sprzątnięciu.
+    /// Memory of the whole subtree — that is how much will actually be returned after cleanup.
     var subtreeRSSMB: Double { Double(subtreeRSS) / 1_048_576 }
 
-    /// Czy w chwili pierwszego zobaczenia proces był już sierotą.
-    /// Wtedy linii przodków nie da się odtworzyć — i trzeba to powiedzieć wprost,
-    /// zamiast twierdzić, że „rodzic PID 1 nie żyje".
+    /// Whether the process was already an orphan at the moment it was first seen.
+    /// In that case the ancestry chain cannot be reconstructed — and that has to be said plainly,
+    /// instead of claiming that "the parent PID 1 is dead".
     var orphanedBeforeWeStarted: Bool { meta.originalPPID <= 1 }
 
-    /// Przyrost RSS w oknie, w MB (może być ujemny).
+    /// RSS growth over the window, in MB (can be negative).
     var rssGrowthMB: Double {
         guard let a = oldest, let b = latest else { return 0 }
         return (Double(b.rss) - Double(a.rss)) / 1_048_576
     }
 
-    /// Ile próbek z rzędu miało RSS niemalejące — sygnał wycieku.
+    /// The fraction of consecutive samples where RSS did not decrease — a leak signal.
     var monotonicRSSRatio: Double {
         guard samples.count > 1 else { return 0 }
         var rising = 0

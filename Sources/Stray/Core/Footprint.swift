@@ -1,13 +1,13 @@
 import Foundation
 
-/// Bieżący ślad AI w systemie — stan na teraz.
+/// The current AI footprint on the system — the state right now.
 struct LiveFootprint: Sendable {
-    var agentProcesses: Int = 0        // same binarki agentów (wszystkie rodzaje)
-    var cliSessions: Int = 0           // realne sesje w terminalu — to one zostawiają sieroty
-    var desktopProcesses: Int = 0      // aplikacja desktopowa i jej procesy pomocnicze
-    var helperProcesses: Int = 0       // mostki, XPC, crashpad
-    var descendantProcesses: Int = 0   // ich żywe poddrzewa
-    var unattributed: Int = 0          // sieroty sprzed startu Stray — pochodzenia nie znamy
+    var agentProcesses: Int = 0        // the agent binaries themselves (all kinds)
+    var cliSessions: Int = 0           // real terminal sessions — these are the ones that leave orphans
+    var desktopProcesses: Int = 0      // the desktop app and its helper processes
+    var helperProcesses: Int = 0       // bridges, XPC, crashpad
+    var descendantProcesses: Int = 0   // their live subtrees
+    var unattributed: Int = 0          // orphans from before Stray started — origin unknown
     var cpuPercent: Double = 0
     var rssBytes: UInt64 = 0
     var unattributedRSSBytes: UInt64 = 0
@@ -15,12 +15,12 @@ struct LiveFootprint: Sendable {
     var totalProcesses: Int { agentProcesses + descendantProcesses }
 }
 
-/// Jeden proces na liście śledzonych — zawartość zakładki „Procesy" poniżej znalezisk.
+/// A single process on the tracked list — the contents of the "Processes" tab below the findings.
 ///
-/// Powstaje w księdze, a nie obok niej, bo na pytanie „czy to jest AI" musi w programie
-/// odpowiadać jedno miejsce. Druga, równoległa klasyfikacja rozjechałaby się z liczbami
-/// na Przeglądzie przy pierwszej zmianie reguł — i nikt by tego nie zauważył,
-/// bo obie wyglądałyby wiarygodnie.
+/// It is created in the ledger rather than beside it, because the question "is this AI" must be
+/// answered by a single place in the program. A second, parallel classification would drift apart from the numbers
+/// on the Overview the first time the rules change — and nobody would notice,
+/// because both would look credible.
 struct TrackedProcess: Identifiable, Sendable {
     enum Kind: Sendable {
         case cliSession, desktopApp, helper, descendant, unattributed
@@ -39,29 +39,29 @@ struct TrackedProcess: Identifiable, Sendable {
     let pid: Int32
     let title: String
     let kind: Kind
-    /// Dokładnie te bajty, które księga doliczyła do sumy na Przeglądzie: własny RSS
-    /// dla procesów AI, RSS poddrzewa dla nieprzypisanych sierot. Dzięki temu wiersze
-    /// sumują się do liczby pokazanej piętro wyżej, zamiast być trzecią wersją prawdy.
+    /// Exactly the bytes the ledger added to the total on the Overview: the process's own RSS
+    /// for AI processes, the subtree RSS for unattributed orphans. That way the rows
+    /// add up to the number shown one level up, instead of being a third version of the truth.
     let rssBytes: UInt64
     let cpuPercent: Double
     let source: SessionSource?
 
-    /// Czas startu — strażnik recyklingu PID-u przy ubijaniu.
+    /// Start time — a guard against PID recycling when killing.
     ///
-    /// Między próbką a kliknięciem proces mógł umrzeć, a jądro nadać ten sam numer
-    /// czemuś zupełnie innemu. Bez tego pola ubijanie z listy byłoby ubijaniem
-    /// czegokolwiek, co akurat ma ten PID.
+    /// Between the sample and the click the process may have died, and the kernel may have handed out the same number
+    /// to something entirely different. Without this field, killing from the list would mean killing
+    /// whatever happens to hold that PID.
     let startedAt: Date
-    /// Poddrzewo, bo `terminateTree` ubija KORZEŃ RAZEM Z POTOMKAMI.
-    /// Ekran potwierdzenia musi pokazać to, co naprawdę zniknie, a nie sam korzeń.
+    /// The subtree, because `terminateTree` kills the ROOT ALONG WITH ITS DESCENDANTS.
+    /// The confirmation screen has to show what will really disappear, not just the root.
     let descendants: Int
     let subtreeBytes: UInt64
 
     var id: Int32 { pid }
 }
 
-/// Dzienne podsumowanie. Trzymane na dysku, bo sesje agentów przychodzą i odchodzą,
-/// a pytanie „ile mnie to dziś kosztowało" ma sens tylko z pamięcią dłuższą niż jedna sesja.
+/// A daily summary. Kept on disk, because agent sessions come and go,
+/// and the question "how much did this cost me today" only makes sense with a memory longer than one session.
 struct DailyFootprint: Codable, Sendable {
     var day: String
     var cpuSeconds: Double = 0
@@ -71,17 +71,17 @@ struct DailyFootprint: Codable, Sendable {
     var reclaimedBytes: UInt64 = 0
     var reclaimedDiskBytes: UInt64 = 0
 
-    /// Ile sekund tego dnia Stray FAKTYCZNIE obserwował system.
+    /// How many seconds of this day Stray ACTUALLY observed the system.
     ///
-    /// Bez tego pola interfejs pisał „narastająco od północy", co jest nieprawdą,
-    /// jeśli aplikacja wstała o osiemnastej. Narzędzie, które twierdzi, że AI zjadło
-    /// dziś 0,2 h CPU, przemilczając, że patrzyło przez dziesięć minut, wprowadza
-    /// w błąd dokładnie tak samo jak zawyżona liczba.
+    /// Without this field the UI said "cumulative since midnight", which is untrue
+    /// if the app started at six p.m. A tool that claims AI ate
+    /// 0.2 h of CPU today while omitting that it had only been watching for ten minutes misleads
+    /// exactly as much as an inflated number does.
     var observedSeconds: Double = 0
 
     var cpuHours: Double { cpuSeconds / 3600 }
 
-    /// Jaka część doby jest realnie objęta pomiarem.
+    /// What fraction of the day is actually covered by measurement.
     var coverage: Double {
         let elapsed = Date().timeIntervalSince(Calendar.current.startOfDay(for: Date()))
         return elapsed > 0 ? min(1, observedSeconds / elapsed) : 0
@@ -89,8 +89,8 @@ struct DailyFootprint: Codable, Sendable {
 
     init(day: String) { self.day = day }
 
-    /// Ręczne dekodowanie, bo `reclaimedDiskBytes` doszło później,
-    /// a na dysku leżą już pliki bez tego klucza.
+    /// Manual decoding, because `reclaimedDiskBytes` was added later,
+    /// and there are already files on disk without that key.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         day = try c.decode(String.self, forKey: .day)
@@ -104,30 +104,30 @@ struct DailyFootprint: Codable, Sendable {
     }
 }
 
-/// Księga śladu AI. Akumuluje przyrosty czasu CPU procesów przypisanych do agentów.
+/// The AI footprint ledger. Accumulates the CPU time increments of processes attributed to agents.
 ///
-/// Uwaga metodologiczna: liczymy WYŁĄCZNIE procesy, których pochodzenie znamy —
-/// binarki agentów i ich potomków z zapisaną linią przodków. Procesy, które osierociały
-/// przed startem Stray, lądują w osobnym worku „nieprzypisane" i nigdy nie są doliczane
-/// do śladu AI. Zawyżona liczba byłaby gorsza niż jej brak.
+/// A methodological note: we count ONLY processes whose origin we know —
+/// agent binaries and their descendants with a recorded ancestry chain. Processes that were orphaned
+/// before Stray started land in a separate "unattributed" bucket and are never added
+/// to the AI footprint. An inflated number would be worse than no number.
 final class FootprintLedger {
     private(set) var today: DailyFootprint
     private(set) var live = LiveFootprint()
-    /// Ostatnia migawka śledzonych procesów, posortowana po pamięci.
+    /// The latest snapshot of tracked processes, sorted by memory.
     private(set) var tracked: [TrackedProcess] = []
     private var history: [String: DailyFootprint]
     private var lastCPU: [Int32: UInt64] = [:]
     private var ticksSinceSave = 0
 
-    /// Pamięć podręczna etykiet — nazwy skróconej i sesji-źródła.
+    /// A cache of labels — the shortened name and the session source.
     ///
-    /// `Titles.source` robi dwa syscalle na proces (czy sesja żyje, na jakim terminalu),
-    /// a lista przelicza się co 3 s. ZMIERZONE: przy 15 procesach AI kosztowało to
-    /// +4,2 ms na takt — więcej niż cały skan 500 procesów (3,3 → 7,5 ms).
+    /// `Titles.source` makes two syscalls per process (whether the session is alive, on which terminal),
+    /// and the list is recomputed every 3 s. MEASURED: with 15 AI processes this cost
+    /// +4.2 ms per tick — more than the entire scan of 500 processes (3.3 → 7.5 ms).
     ///
-    /// „claude · ttys003" nie zmienia się między taktami, więc odświeżamy raz na 30 s.
-    /// Ścieżka znalezisk NIE korzysta z tego cache'u i liczy źródło na świeżo,
-    /// więc opóźnienie dotyczy wyłącznie etykiety, nigdy alarmu.
+    /// "claude · ttys003" does not change between ticks, so we refresh it once every 30 s.
+    /// The findings path does NOT use this cache and computes the source fresh,
+    /// so the delay affects only the label, never the alarm.
     private struct Labels { let title: String; let source: SessionSource? }
     private var labels: [Int32: Labels] = [:]
     private var labelTicks = 0
@@ -155,7 +155,7 @@ final class FootprintLedger {
         return f.string(from: date)
     }
 
-    /// Wywoływane po każdej próbce.
+    /// Called after every sample.
     func record(windows: [ProcWindow]) {
         var snapshot = LiveFootprint()
         var list: [TrackedProcess] = []
@@ -167,18 +167,18 @@ final class FootprintLedger {
         }
 
         for w in windows {
-            // Stray nigdy nie wlicza się do śladu AI, który mierzy.
+            // Stray never counts itself into the AI footprint it measures.
             //
-            // Uruchomiony z terminala agenta dziedziczy `CLAUDECODE` jak każdy inny
-            // potomek i był liczony jako proces AI — czyli doliczał własne ~80 MB
-            // do cudzego rachunku. Własny koszt ma osobne, uczciwsze miejsce: stopkę.
+            // Launched from an agent's terminal, it inherits `CLAUDECODE` like any other
+            // descendant and was counted as an AI process — i.e. it added its own ~80 MB
+            // to somebody else's bill. Its own cost has a separate, more honest place: the footer.
             guard w.meta.pid != ownPID else { continue }
 
             let isAgent = AgentSignatures.isAgent(name: w.meta.name, command: w.meta.command)
             let isDescendant = w.meta.agentEnv != nil || w.meta.agentSession != nil
 
             guard isAgent || isDescendant else {
-                // Sierota bez znanego rodzica — osobny worek, nigdy nie doliczana do AI.
+                // An orphan with no known parent — a separate bucket, never added to AI.
                 if w.isOrphan && w.meta.isOrphanableDevTool {
                     snapshot.unattributed += 1
                     snapshot.unattributedRSSBytes += w.subtreeRSS
@@ -199,13 +199,13 @@ final class FootprintLedger {
                 snapshot.descendantProcesses += 1
                 kind = .descendant
             }
-            // Przegląd i CLI opisują tę liczbę jako „TERAZ", więc musi być liczona
-            // z ostatniej próbki, a nie uśredniana po sześciu minutach historii.
+            // The Overview and the CLI describe this number as "NOW", so it has to be computed
+            // from the latest sample, not averaged over six minutes of history.
             snapshot.cpuPercent += w.recentCPUPercent
             snapshot.rssBytes += w.latest?.rss ?? 0
             list.append(entry(w, kind: kind, rss: w.latest?.rss ?? 0))
 
-            // przyrost czasu CPU od ostatniej próbki
+            // CPU time increment since the last sample
             if let now = w.latest?.cpuNanos {
                 if let before = lastCPU[w.meta.pid], now >= before {
                     today.cpuSeconds += Double(now - before) / 1_000_000_000
@@ -214,19 +214,19 @@ final class FootprintLedger {
             }
         }
 
-        // sprzątanie po procesach, których już nie ma
+        // clean up after processes that no longer exist
         let alive = Set(windows.map(\.meta.pid))
         lastCPU = lastCPU.filter { alive.contains($0.key) }
 
         today.observedSeconds += Sampler.interval
         ticksSinceSave += 1
-        if ticksSinceSave >= 20 { save(); ticksSinceSave = 0 }   // ~co minutę
+        if ticksSinceSave >= 20 { save(); ticksSinceSave = 0 }   // ~once a minute
 
         today.peakRSSBytes = max(today.peakRSSBytes, snapshot.rssBytes)
         today.maxProcesses = max(today.maxProcesses, snapshot.totalProcesses)
         live = snapshot
-        // Największy konsument na górze — jedyny porządek, w którym lista
-        // odpowiada na pytanie „co wyłączyć najpierw".
+        // The biggest consumer on top — the only ordering in which the list
+        // answers the question "what do I shut down first".
         tracked = list.sorted { $0.rssBytes > $1.rssBytes }
         rolloverIfNeeded()
     }
@@ -261,7 +261,7 @@ final class FootprintLedger {
         save()
     }
 
-    /// Ostatnie `days` dni, od najnowszego.
+    /// The last `days` days, newest first.
     func recent(days: Int = 7) -> [DailyFootprint] {
         var all = history
         all[today.day] = today
@@ -282,7 +282,7 @@ final class FootprintLedger {
     func save() {
         var all = history
         all[today.day] = today
-        // trzymamy 90 dni, żeby plik nie puchł bez końca
+        // keep 90 days so the file does not grow without bound
         let keep = all.keys.sorted().suffix(90)
         all = all.filter { keep.contains($0.key) }
         history = all.filter { $0.key != today.day }

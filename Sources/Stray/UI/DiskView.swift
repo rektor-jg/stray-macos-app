@@ -3,7 +3,7 @@ import SwiftUI
 struct DiskView: View {
     @ObservedObject var engine: Engine
     @State private var showOnlyReclaimable = false
-    /// Potwierdzenie żyje w `RootView`, nad całym popoverem — patrz `ModalLayer`.
+    /// The confirmation lives in `RootView`, above the whole popover — see `ModalLayer`.
     @Binding var pendingDeletion: [DiskItem]?
 
     var body: some View {
@@ -29,7 +29,7 @@ struct DiskView: View {
 
     private func content(_ report: DiskReport) -> some View {
         VStack(spacing: 0) {
-            // podsumowanie kategorii
+            // category summary
             VStack(alignment: .leading, spacing: 6) {
                 ShareBar(segments: report.byCategory().map {
                     (Double($0.1), categoryColor($0.0))
@@ -110,9 +110,9 @@ struct DiskView: View {
         }
     }
 
-    /// Suma z POLICZONYCH JUŻ wartości. Nie wolno tu wywołać
-    /// `DiskActions.deletableBytes` — to `du` w podprocesie, a ta funkcja
-    /// jest wołana z ciała widoku przy każdym odświeżeniu.
+    /// The sum of ALREADY COMPUTED values. `DiskActions.deletableBytes` must not be
+    /// called here — it runs `du` in a subprocess, and this function
+    /// is called from the view body on every refresh.
     private func deletableTotal(_ items: [DiskItem]) -> UInt64 {
         items.reduce(0) { $0 + $1.deletableBytes }
     }
@@ -128,9 +128,9 @@ struct DiskView: View {
     }
 }
 
-/// Nagłówek grupy pewności. Etykieta stoi przy pozycjach, a nie w legendzie na dole,
-/// bo README obiecuje, że liczby z różnych poziomów NIGDY nie sumują się bez etykiety —
-/// a lista bez nagłówków jest dokładnie takim niepodpisanym sumowaniem.
+/// Confidence group header. The label sits next to the items, not in a legend at the bottom,
+/// because the README promises that figures from different levels NEVER add up without a label —
+/// and a list without headers is exactly that kind of unlabeled summing.
 struct ConfidenceHeader: View {
     let confidence: Confidence
     let items: [DiskItem]

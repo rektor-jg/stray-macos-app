@@ -1,18 +1,18 @@
 import Foundation
 
-/// Rodzaj procesu agenta. „13 agentów" słusznie budziło zdziwienie: mieszały się
-/// w tym trzy realne sesje CLI, mostek do przeglądarki i procesy pomocnicze
-/// aplikacji desktopowej. „3 sesje + Claude.app" jest uczciwe i od razu odpowiada
-/// na pytanie „jak to możliwe".
+/// The kind of agent process. "13 agents" rightly raised eyebrows: it mixed
+/// three real CLI sessions, a browser bridge, and the helper processes of a
+/// desktop app. "3 sessions + Claude.app" is honest and immediately answers
+/// the question "how is that possible".
 enum AgentKind: Sendable {
-    case cliSession     // to, co zostawia sieroty
-    case desktopApp     // Claude.app, Cursor.app i ich procesy pomocnicze
-    case helper         // mostki, XPC, crashpad — infrastruktura, nie sesja
+    case cliSession     // the kind that leaves orphans behind
+    case desktopApp     // Claude.app, Cursor.app and their helper processes
+    case helper         // bridges, XPC, crashpad — infrastructure, not a session
 }
 
 enum AgentSignatures {
-    /// Klasyfikacja po ścieżce binarki. Sesją CLI jest tylko proces spoza bundla `.app`,
-    /// który ma terminal sterujący — reszta to aplikacja lub jej infrastruktura.
+    /// Classification by binary path. A CLI session is only a process outside an `.app` bundle
+    /// that has a controlling terminal — the rest is an app or its infrastructure.
     static func kind(name: String, command: String, tty: String?) -> AgentKind? {
         guard isAgent(name: name, command: command) else { return nil }
         if command.containsLiteral(".app/Contents/") { return .desktopApp }
@@ -21,19 +21,19 @@ enum AgentSignatures {
         return tty != nil ? .cliSession : .helper
     }
 
-    /// Dokładne nazwy binarek agentów. Dopasowanie jest ścisłe, nie po przedrostku.
+    /// Exact agent binary names. Matching is strict, not prefix-based.
     ///
-    /// Przedrostek był tu błędem: `"cursoruiviewservice".hasPrefix("cursor")` daje trafienie,
-    /// a `CursorUIViewService` to usługa systemowa Apple od kursora tekstowego
-    /// (`/System/Library/PrivateFrameworks/TextInputUIMacHelper.framework`), nie edytor Cursor.
-    /// Apple'owska usługa była przez to liczona jako proces AI.
+    /// The prefix was a bug here: `"cursoruiviewservice".hasPrefix("cursor")` matches,
+    /// and `CursorUIViewService` is an Apple system service for the text cursor
+    /// (`/System/Library/PrivateFrameworks/TextInputUIMacHelper.framework`), not the Cursor editor.
+    /// As a result, Apple's service was being counted as an AI process.
     static let exactNames: Set<String> = [
         "claude", "claude.exe", "codex", "cursor", "aider", "copilot",
         "gemini", "opencode", "goose", "crush",
     ]
 
-    /// Procesy pomocnicze aplikacji desktopowych. Tu przedrostek jest bezpieczny,
-    /// bo obejmuje dwa słowa — żadna usługa systemowa nie nazywa się „claude helper".
+    /// Helper processes of desktop apps. A prefix is safe here,
+    /// because it spans two words — no system service is named "claude helper".
     static let helperPrefixes = ["claude helper", "cursor helper", "codex helper"]
 
     static func isAgent(_ name: String) -> Bool {
@@ -41,8 +41,8 @@ enum AgentSignatures {
         return exactNames.contains(n) || helperPrefixes.contains { n.hasPrefix($0) }
     }
 
-    /// Wersja ze ścieżką — mocniejsza, bo odrzuca cokolwiek, co przyszło z systemu.
-    /// Apple nie dostarcza agentów AI, więc żaden proces spod `/System/` nim nie jest.
+    /// The path-based version — stronger, because it rejects anything that came from the system.
+    /// Apple does not ship AI agents, so no process under `/System/` is one.
     static func isAgent(name: String, command: String) -> Bool {
         guard !command.hasPrefix("/System/"), !command.containsLiteral("/System/Library/") else {
             return false

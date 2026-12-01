@@ -1,16 +1,16 @@
 import Foundation
 
-/// Skan dyskowy. Zmierzone: `du -sk` na 25 GB katalogu DerivedData trwa ~3 s,
-/// więc to jest operacja na żądanie i raz na dobę w tle — nigdy w pętli próbkowania.
+/// Disk scan. Measured: `du -sk` on a 25 GB DerivedData directory takes ~3 s,
+/// so this is an on-demand operation and once a day in the background — never in the sampling loop.
 enum DiskScanner {
 
-    /// Ścieżki, których obecność zdradza, że katalog roboczy należał do agenta.
+    /// Paths whose presence reveals that the working directory belonged to an agent.
     private static let agentPathMarkers = [
         "/scratchpad/", "/.claude/worktrees/", "/claude-",
         "/.codex/", "/.cursor/",
     ]
 
-    /// Pliki, których obecność w repo sugeruje, że pracował tam agent.
+    /// Files whose presence in a repo suggests an agent worked there.
     private static let agentProjectMarkers = ["CLAUDE.md", ".claude", ".cursor", "AGENTS.md"]
 
     static func scan(progress: (@Sendable (String) -> Void)? = nil) -> DiskReport {
@@ -18,13 +18,13 @@ enum DiskScanner {
         var report = DiskReport()
         let home = FileManager.default.homeDirectoryForCurrentUser.path
 
-        // 1. Katalogi należące wprost do agentów — pomiar bezpośredni.
+        // 1. Directories owned directly by agents — direct measurement.
         progress?(L("disk.stage.agents"))
         let agentDirs: [(String, String, Bool, String)] = [
             ("\(home)/.claude/projects", "~/.claude/projects", false,
              L("disk.note.transcripts")),
-            // Kopie plików sprzed edycji to dane użytkownika, nie cache — na nich stoi
-            // możliwość cofnięcia zmian, więc nie wchodzą do "posprzątaj wszystko".
+            // Copies of files from before an edit are user data, not cache — the ability to undo
+            // changes rests on them, so they are not included in "clean up everything".
             ("\(home)/.claude/file-history", "~/.claude/file-history", false,
              L("disk.note.filehistory")),
             ("\(home)/.claude/image-cache", "~/.claude/image-cache", true, L("disk.note.imagecache")),
@@ -42,12 +42,12 @@ enum DiskScanner {
                 suggestedCommand: suggestedCleanup(path: path, safe: safe)))
         }
 
-        // 2. DerivedData — po katalogu na projekt, z weryfikacją, czy projekt jeszcze istnieje.
+        // 2. DerivedData — one directory per project, verifying whether the project still exists.
         progress?(L("disk.stage.derived"))
         report.items.append(contentsOf: scanDerivedData(home: home))
 
-        // 3. Cache pakietów — wywnioskowane. Nie da się rozdzielić, ile z tego
-        //    wynikło z pracy agenta, a ile z własnych `npm install`.
+        // 3. Package caches — inferred. There is no way to separate how much of this
+        //    came from the agent's work and how much from your own `npm install`s.
         progress?(L("disk.stage.caches"))
         let caches: [(String, String, String?)] = [
             ("\(home)/.npm/_cacache", L("disk.name.npm"), "npm cache verify"),
@@ -65,13 +65,13 @@ enum DiskScanner {
                 suggestedCommand: cmd))
         }
 
-        // 4. node_modules — z rozróżnieniem, czy w repo są ślady agenta.
+        // 4. node_modules — distinguishing whether the repo has traces of an agent.
         progress?(L("disk.stage.modules"))
         report.items.append(contentsOf: scanNodeModules(home: home))
 
-        // Ile z każdej pozycji da się realnie usunąć — liczone TU, raz, w tle,
-        // a nie przy każdym odświeżeniu widoku. Dla wszystkiego poza scratchpadami
-        // to darmowe przepisanie `bytes`; tylko one schodzą do `du`.
+        // How much of each item can realistically be deleted — computed HERE, once, in the background,
+        // and not on every view refresh. For everything except scratchpads
+        // this is a free copy of `bytes`; only they descend into `du`.
         progress?(L("disk.stage.deletable"))
         for i in report.items.indices {
             report.items[i].deletableBytes = DiskActions.deletableBytes(report.items[i])
@@ -83,15 +83,15 @@ enum DiskScanner {
         return report
     }
 
-    /// Polecenie „do skopiowania" obok pozycji — TYLKO wtedy, gdy da się je zapisać
-    /// uczciwie w jednej linii.
+    /// A "copy-me" command next to an item — ONLY when it can be written
+    /// honestly on one line.
     ///
-    /// Dla katalogu scratchpadów nie da się. Przycisk w interfejsie kasuje wyłącznie
-    /// sesje nietknięte od doby (`DiskActions.staleAfter`, liczone z całego poddrzewa);
-    /// `rm -rf …/*` obok niego kasowało WSZYSTKO, łącznie z sesjami trwającymi.
-    /// Dwa sąsiadujące elementy jednego wiersza robiły dwie różne rzeczy, a groźniejsza
-    /// z nich wyglądała na skrót do tej bezpiecznej. Nie ma jednolinijkowca, który
-    /// odtwarza tę regułę, więc zamiast przybliżenia nie ma tu nic.
+    /// For the scratchpads directory it can't. The button in the UI deletes only
+    /// sessions untouched for a day (`DiskActions.staleAfter`, computed over the whole subtree);
+    /// `rm -rf …/*` next to it would delete EVERYTHING, including sessions in progress.
+    /// Two adjacent elements of one row did two different things, and the more dangerous
+    /// one looked like a shortcut for the safe one. There is no one-liner that
+    /// reproduces that rule, so instead of an approximation there is nothing here.
     static func suggestedCleanup(path: String, safe: Bool) -> String? {
         guard safe, !DiskActions.isScratchpadRoot(path) else { return nil }
         return "rm -rf \(DiskActions.shellQuoted(path))/*"
@@ -104,8 +104,8 @@ enum DiskScanner {
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(atPath: root) else { return [] }
 
-        // Wszystkie podkatalogi mierzone równolegle — `du` czeka na dysk, nie na CPU,
-        // więc to jest różnica rzędu wielkości, a nie kosmetyka.
+        // All subdirectories measured in parallel — `du` waits on the disk, not on the CPU,
+        // so this is an order-of-magnitude difference, not a cosmetic one.
         let dirs = entries.compactMap { entry -> String? in
             let dir = "\(root)/\(entry)"
             var isDir: ObjCBool = false
@@ -126,7 +126,7 @@ enum DiskScanner {
             } ?? false
 
             if projectGone {
-                // Dyskowy odpowiednik PPID == 1: artefakt przeżył swój projekt.
+                // The disk equivalent of PPID == 1: the artifact outlived its project.
                 items.append(DiskItem(
                     path: dir, displayName: entry.split(separator: "-").first.map(String.init) ?? entry,
                     bytes: bytes, category: .deadArtifact,
@@ -158,8 +158,8 @@ enum DiskScanner {
         var seen = Set<String>()
         var items: [DiskItem] = []
 
-        // Najpierw sama lista kandydatów (tanie sprawdzenie istnienia),
-        // potem jeden równoległy pomiar na wszystkie naraz.
+        // First just the list of candidates (a cheap existence check),
+        // then one parallel measurement of all of them at once.
         var candidates: [(nm: String, project: String, candidate: String)] = []
         for root in roots {
             guard let entries = try? fm.contentsOfDirectory(atPath: root) else { continue }
@@ -195,7 +195,7 @@ enum DiskScanner {
         return items
     }
 
-    // MARK: - pomiar
+    // MARK: - measurement
 
     private static func shorten(_ path: String, _ home: String) -> String {
         let p = path.replacingOccurrences(of: home, with: "~")

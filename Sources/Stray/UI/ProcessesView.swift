@@ -2,16 +2,16 @@ import SwiftUI
 
 struct ProcessesView: View {
     @ObservedObject var engine: Engine
-    /// Potwierdzenie żyje w `RootView`, nad całym popoverem — patrz `ModalLayer`.
+    /// The confirmation lives in `RootView`, above the whole popover — see `ModalLayer`.
     @Binding var killTarget: KillSubject?
 
     @ViewBuilder
     var body: some View {
         let others = engine.trackedOther
 
-        // Pusto w OBU sekcjach to jedyny przypadek, w którym ekran nie ma nic do pokazania.
-        // Wcześniej brak znalezisk dawał ten sam ekran nawet przy dwunastu żywych procesach
-        // agenta — użytkownik nie miał jak odróżnić „nic nie znaleziono" od „skaner nie działa".
+        // Empty in BOTH sections is the only case where the screen has nothing to show.
+        // Previously having no findings gave the same screen even with twelve live agent
+        // processes — the user had no way to tell "nothing found" from "the scanner isn't working".
         if engine.findings.isEmpty && others.isEmpty {
             VStack(spacing: 6) {
                 Image(systemName: "checkmark.circle").font(.title2).foregroundStyle(.green)
@@ -54,8 +54,8 @@ struct ProcessesView: View {
     }
 }
 
-/// „Nic nie znaleziono" nad listą żywych procesów — zdanie, nie ekran.
-/// Pełnoekranowa plansza w tym miejscu wypchnęłaby listę poza widok.
+/// "Nothing found" above the list of live processes — a sentence, not a screen.
+/// A full-screen placeholder here would push the list out of view.
 struct CleanBanner: View {
     let watched: Int
 
@@ -87,9 +87,9 @@ struct TrackedHeader: View {
     }
 }
 
-/// Zdrowy proces AI. Bez przycisków akcji celowo: ubijanie z listy, na której
-/// wszystko jest w porządku, to zaproszenie do przerwania własnej pracy w połowie.
-/// Do zabijania służą znaleziska — tam obok przycisku stoi powód.
+/// A healthy AI process. Deliberately no action buttons: killing from a list where
+/// everything is fine is an invitation to interrupt your own work midway.
+/// Findings are for killing — there the reason stands next to the button.
 struct TrackedRow: View {
     let process: TrackedProcess
     let requestKill: () -> Void
@@ -108,9 +108,9 @@ struct TrackedRow: View {
                     Text(process.title).font(.system(.body, design: .rounded))
                     Text(verbatim: "PID \(process.pid)").font(.caption2).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    // Zawsze widoczne, także przy zerze. Kolumna, która znika przy
-                    // niskich wartościach, nie daje się porównać wzrokiem między
-                    // wierszami — a to jedyny powód, dla którego jest kolumną.
+                    // Always visible, even at zero. A column that disappears at
+                    // low values can't be compared by eye across
+                    // rows — and that is the only reason it is a column.
                     Text(cpuText)
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(process.cpuPercent >= 1 ? cpuHeat.color : .secondary)
@@ -127,9 +127,9 @@ struct TrackedRow: View {
                             .font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
                     }
                     Spacer(minLength: 8)
-                    // Wielokropek nie jest ozdobnikiem: mówi, że kliknięcie otwiera
-                    // pytanie, a nie wykonuje ubicie. Na liście, gdzie wszystko działa
-                    // poprawnie, ta różnica jest całą treścią przycisku.
+                    // The ellipsis is not decoration: it says that a click opens
+                    // a question and doesn't perform the kill. On a list where everything works
+                    // correctly, that difference is the entire content of the button.
                     Button(L("proc.kill.ask")) { requestKill() }
                         .buttonStyle(.borderless).controlSize(.small)
                         .font(.caption2).foregroundStyle(.secondary)
@@ -139,8 +139,8 @@ struct TrackedRow: View {
         .padding(.horizontal, 12).padding(.vertical, 7)
     }
 
-    /// Poniżej 1% pokazujemy jedno miejsce po przecinku zamiast zaokrąglać do „0%".
-    /// Bezczynny proces i taki, który tyka 0,4%, to nie to samo.
+    /// Below 1% we show one decimal place instead of rounding to "0%".
+    /// An idle process and one ticking at 0.4% are not the same thing.
     private var cpuText: String {
         if process.cpuPercent >= 1 { return String(format: "%.0f%%", process.cpuPercent) }
         if process.cpuPercent > 0.05 { return String(format: "%.1f%%", process.cpuPercent) }
@@ -158,7 +158,7 @@ struct TrackedRow: View {
     }
 }
 
-/// Nagłówek grupy: kto zostawił te procesy i czy nadal działa.
+/// Group header: who left these processes and whether it is still running.
 struct SourceHeader: View {
     let group: Engine.SourceGroup
 
@@ -187,8 +187,8 @@ struct SourceHeader: View {
 struct FindingRow: View {
     let finding: Finding
     @ObservedObject var engine: Engine
-    /// Otwiera pytanie, nie wysyła sygnału — patrz `KillConfirmCard`.
-    /// Ostatnie w kolejności, żeby dało się je podać jako domknięcie na końcu wywołania.
+    /// Opens a question, doesn't send a signal — see `KillConfirmCard`.
+    /// Last in order, so it can be passed as a trailing closure at the end of the call.
     let requestKill: () -> Void
     @State private var expanded = false
     @State private var copied = false
@@ -231,8 +231,8 @@ struct FindingRow: View {
                     ForEach(finding.detail, id: \.self) { line in
                         Text("· " + line).font(.caption2).foregroundStyle(.secondary)
                     }
-                    // Maskowane także na ekranie, nie tylko w raporcie: pole jest
-                    // zaznaczalne i trafia na każdy zrzut ekranu oraz udostępniony pulpit.
+                    // Masked on screen too, not only in the report: the field is
+                    // selectable and ends up in every screenshot and shared desktop.
                     Text(SecretMasker.mask(finding.command))
                         .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(.tertiary).lineLimit(3).textSelection(.enabled)
@@ -245,7 +245,7 @@ struct FindingRow: View {
                     engine.copyReport(finding); copied = true
                 }
                 .disabled(copied)
-                // Wielokropek mówi, że kliknięcie otwiera pytanie, a nie ubija.
+                // The ellipsis says that a click opens a question and doesn't kill.
                 Button(L("proc.kill.ask")) { requestKill() }
                     .disabled(!advice.actionable && advice.short == L("advice.protected"))
                 Button(expanded ? L("proc.less") : L("proc.more")) { expanded.toggle() }

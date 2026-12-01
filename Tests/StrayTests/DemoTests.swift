@@ -1,8 +1,8 @@
 import XCTest
 @testable import Stray
 
-/// Tryb demo pokazuje zmyślone PID-y i ścieżki. Na prawdziwej maszynie te numery
-/// mogą należeć do czegokolwiek, więc żadna akcja z demo nie ma prawa dotknąć systemu.
+/// Demo mode shows made-up PIDs and paths. On a real machine those numbers
+/// could belong to anything, so no demo action may ever touch the system.
 @MainActor
 final class DemoTests: XCTestCase {
     func testDemoLoadsAStoryWithoutSampling() {
@@ -10,7 +10,7 @@ final class DemoTests: XCTestCase {
         engine.startDemo()
         XCTAssertTrue(engine.isDemo)
         XCTAssertEqual(Set(engine.findings.map(\.detector)), [.spinner, .orphan, .leak],
-                       "demo ma pokazać każdy detektor")
+                       "the demo must show every detector")
         XCTAssertNotNil(engine.diskReport)
     }
 
@@ -18,14 +18,14 @@ final class DemoTests: XCTestCase {
         let engine = Engine()
         engine.startDemo()
         engine.scanDisk()
-        XCTAssertNil(engine.diskStage, "skan dysku nie może wystartować w demo")
+        XCTAssertNil(engine.diskStage, "the disk scan must not start in demo mode")
     }
 
     func testDemoKillOnlyRemovesTheRow() throws {
         let engine = Engine()
         engine.startDemo()
         let finding = try XCTUnwrap(engine.findings.first)
-        // Gdyby to poszło do ProcessActions, sygnał trafiłby w prawdziwy proces o tym PID-zie.
+        // Had this gone to ProcessActions, the signal would have hit a real process with that PID.
         engine.kill(KillSubject(finding))
         XCTAssertFalse(engine.findings.contains { $0.pid == finding.pid })
     }
@@ -36,7 +36,7 @@ final class DemoTests: XCTestCase {
         let finding = try XCTUnwrap(engine.findings.first)
         XCTAssertFalse(IgnoreList.contains(finding.command))
         engine.ignore(finding)
-        XCTAssertFalse(IgnoreList.contains(finding.command), "demo zapisało się do listy ignorowanych")
+        XCTAssertFalse(IgnoreList.contains(finding.command), "demo wrote itself into the ignore list")
     }
 
     func testDemoDeleteNeverReachesTheFilesystem() throws {
@@ -44,7 +44,7 @@ final class DemoTests: XCTestCase {
         engine.startDemo()
         let item = try XCTUnwrap(engine.diskReport?.items.first { $0.safeToDelete })
         engine.deleteDisk([item], permanent: true)
-        XCTAssertFalse(engine.isDeleting, "w demo kasowanie nie może ruszyć w tle")
+        XCTAssertFalse(engine.isDeleting, "deletion must not start in the background in demo mode")
         XCTAssertFalse(engine.diskReport?.items.contains { $0.path == item.path } ?? true)
     }
 }

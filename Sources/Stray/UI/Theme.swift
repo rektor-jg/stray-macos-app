@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Skala natężenia. Kolor ma nieść informację, a nie dekorować:
-/// czerwony znaczy „to jest dużo i prawdopodobnie da się odzyskać".
+/// Intensity scale. Color should carry information, not decorate:
+/// red means "this is a lot and it can probably be reclaimed".
 enum Heat: Int, Sendable {
     case calm = 0, notable = 1, high = 2, severe = 3
 
@@ -84,7 +84,7 @@ extension Advice {
     }
 }
 
-/// Poziomy pasek udziału — używany i dla procesów, i dla dysku.
+/// Horizontal share bar — used for both processes and disk.
 struct ShareBar: View {
     let segments: [(value: Double, color: Color)]
     var height: CGFloat = 8

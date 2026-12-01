@@ -1,11 +1,11 @@
 import Foundation
 
-/// Rekomendacja: czy to warto wyłączyć i dlaczego.
+/// A recommendation: whether this is worth turning off, and why.
 enum Advice: Sendable {
-    case killNow(String)       // czerwony — marnuje zasoby teraz
-    case probablyStale(String) // pomarańczowy — prawdopodobnie zbędne
-    case keep(String)          // zielony — działa i jest używane
-    case protected(String)     // nie ruszamy: to twoja aktywna sesja
+    case killNow(String)       // red — wasting resources right now
+    case probablyStale(String) // orange — probably unnecessary
+    case keep(String)          // green — running and in use
+    case protected(String)     // hands off: this is your active session
 
     var actionable: Bool {
         switch self {
@@ -22,9 +22,9 @@ enum Advice: Sendable {
 }
 
 enum Advisor {
-    /// Zasada nadrzędna: nigdy nie doradzamy ubicia procesu agenta.
-    /// To może być sesja, w której użytkownik właśnie pracuje — a nawet ta,
-    /// która czyta tę rekomendację.
+    /// The overriding rule: we never advise killing an agent process.
+    /// It may be the session the user is working in right now — or even the one
+    /// reading this recommendation.
     static func advise(finding: Finding, isAgentItself: Bool) -> Advice {
         if isAgentItself {
             return .protected(L("advice.protected.agent"))

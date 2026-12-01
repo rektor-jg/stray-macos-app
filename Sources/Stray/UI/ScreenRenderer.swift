@@ -1,12 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// `Stray --render-screens <katalog>`: zapisuje każdą zakładkę popovera jako PNG.
+/// `Stray --render-screens <directory>`: saves each popover tab as a PNG.
 ///
-/// Zrzuty do README i materiałów powstają z kodu, na danych demo — bez nagrywania
-/// ekranu (które wymaga zgody systemu) i bez linii poleceń z maszyny autora.
-/// Okno stoi poza ekranem; `cacheDisplay` rysuje jego zawartość do bitmapy
-/// w skali ekranu, więc na Retinie wychodzi 2×.
+/// Screenshots for the README and other materials are produced from code, on demo data — without screen
+/// recording (which requires system permission) and without command lines from the author's machine.
+/// The window sits off screen; `cacheDisplay` draws its contents into a bitmap
+/// at screen scale, so on Retina it comes out 2×.
 @MainActor
 enum ScreenRenderer {
     static var outputDirectory: String? {
@@ -18,8 +18,8 @@ enum ScreenRenderer {
     private static var window: NSWindow?
 
     static func run(to dir: String) {
-        // Zrzuty zawsze po angielsku i w ciemnym motywie — wybór języka użytkownika
-        // zostaje nietknięty, bo `Localizer` zapisuje go trwale.
+        // Screenshots are always in English and in the dark theme — the user's language choice
+        // stays untouched, because `Localizer` persists it.
         let savedLanguage = UserDefaults.standard.string(forKey: "stray.language")
         Localizer.shared.current = .en
         NSApp.appearance = NSAppearance(named: .darkAqua)
@@ -53,7 +53,7 @@ enum ScreenRenderer {
         w.orderFrontRegardless()
         window = w
 
-        // SwiftUI układa i rysuje w kolejnych przebiegach pętli — chwila zapasu.
+        // SwiftUI lays out and draws over successive run loop passes — leave a moment of slack.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             host.layoutSubtreeIfNeeded()
             if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {

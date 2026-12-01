@@ -1,17 +1,17 @@
 import Foundation
 
-/// Na ile pewnie potrafimy powiedzieć, że coś należy do AI.
+/// How confidently we can say that something belongs to AI.
 ///
-/// To rozróżnienie jest tu najważniejsze. Łatwo napisać aplikację, która pokaże wielką liczbę
-/// „AI zabrało ci 40 GB" — i skłamie, bo dorzuci cały cache npm z ostatnich pięciu lat.
-/// Liczby z różnych poziomów pewności NIGDY nie sumują się w jedną bez etykiety.
+/// This distinction is the most important thing here. It is easy to write an app that shows a huge
+/// "AI took 40 GB from you" figure — and lies, because it adds in the entire npm cache of the last five years.
+/// Figures from different confidence levels NEVER add up into one without a label.
 enum Confidence: Int, Comparable, Sendable, CaseIterable {
-    /// Zmierzone bezpośrednio: proces agenta, jego żywe poddrzewo, jego własne katalogi.
+    /// Measured directly: the agent process, its live subtree, its own directories.
     case measured = 2
-    /// Prześledzone: zapisaliśmy linię przodków albo ścieżka wskazuje na katalog roboczy agenta.
+    /// Traced: we recorded the ancestor chain, or the path points into the agent's working directory.
     case traced = 1
-    /// Wywnioskowane z poszlak: projekt zawiera ślady agenta, więc jego artefakty
-    /// prawdopodobnie powstały z jego udziałem. Nie jest to pomiar.
+    /// Inferred from circumstantial evidence: the project contains traces of an agent, so its artifacts
+    /// were probably created with its involvement. This is not a measurement.
     case inferred = 0
 
     static func < (a: Confidence, b: Confidence) -> Bool { a.rawValue < b.rawValue }

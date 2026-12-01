@@ -1,35 +1,35 @@
 import Darwin
 import Foundation
 
-/// Cienka warstwa nad libproc. Wszystko tutaj działa na procesach własnego UID
-/// bez sudo i bez uprawnień specjalnych — to świadoma decyzja projektowa:
-/// zero promptów o hasło, zero helper-toola z SMJobBless.
-/// Procesy agentów są zawsze user-owned, więc nic przez to nie tracimy.
+/// A thin layer over libproc. Everything here works on processes of the current UID,
+/// without sudo and without special privileges — a deliberate design decision:
+/// no password prompts, no SMJobBless helper tool.
+/// Agent processes are always user-owned, so we lose nothing by this.
 enum ProcScanner {
 
-    /// Przelicznik jednostek czasu procesora — jedyne miejsce, w którym powstaje
-    /// „nanosekunda CPU" w tym programie.
+    /// Processor time unit conversion — the only place in this program where a
+    /// "CPU nanosecond" comes from.
     ///
-    /// `pti_total_user` i `pti_total_system` NIE są w nanosekundach. Są w jednostkach
-    /// mach absolute time. Na Intelu jedna jednostka to dokładnie 1 ns i różnicy nie
-    /// widać — na Apple Silicon to 125/3 ns, czyli ≈ 41,67 ns.
+    /// `pti_total_user` and `pti_total_system` are NOT in nanoseconds. They are in units of
+    /// mach absolute time. On Intel one unit is exactly 1 ns, so the difference is not
+    /// visible — on Apple Silicon it is 125/3 ns, i.e. ≈ 41.67 ns.
     ///
-    /// Traktowanie ich jak nanosekund zaniżało KAŻDY odczyt CPU 41,67 raza. Zmierzone:
-    /// proces palący 100% rdzenia (`ps` pokazywał 98,3%) raportował tu 2,4%. Skutki
-    /// sięgały znacznie dalej niż jedna kolumna w interfejsie:
+    /// Treating them as nanoseconds understated EVERY CPU reading by a factor of 41.67. Measured:
+    /// a process burning 100% of a core (`ps` showed 98.3%) reported 2.4% here. The consequences
+    /// reached much further than a single column in the UI:
     ///
-    ///   · D1 (Spinner) ma próg 70% i wymaga JEDNEGO wątku, czyli najwyżej 100%
-    ///     rzeczywistego CPU. Po podzieleniu przez 41,67 maksimum wynosiło 2,4%.
-    ///     Detektor nie miał prawa odezwać się ani razu na żadnym Maku z serii M.
-    ///   · Filtr kandydatów (próg 15%) odsiewał wszystko, co pali procesor,
-    ///     więc do detektorów w ogóle nie docierały właściwe procesy.
-    ///   · „Czas CPU dziś/tydzień" w księdze śladu był zaniżony 41,67 raza.
-    ///   · Koszt własny w stopce — ten, którym program chwali się jako dowodem
-    ///     uczciwości — też.
+    ///   · D1 (Spinner) has a 70% threshold and requires ONE thread, i.e. at most 100%
+    ///     of real CPU. Divided by 41.67, the maximum came out at 2.4%.
+    ///     The detector could never have fired even once on any M-series Mac.
+    ///   · The candidate filter (15% threshold) screened out everything that burns CPU,
+    ///     so the right processes never reached the detectors at all.
+    ///   · "CPU time today/this week" in the footprint ledger was understated by a factor of 41.67.
+    ///   · The own cost in the footer — the one the program flaunts as proof of
+    ///     honesty — was too.
     private static let timebase: (numer: UInt64, denom: UInt64) = {
         var info = mach_timebase_info_data_t()
         mach_timebase_info(&info)
-        // Zabezpieczenie przed dzieleniem przez zero, gdyby wywołanie zawiodło.
+        // Guard against division by zero, in case the call fails.
         guard info.denom != 0, info.numer != 0 else { return (1, 1) }
         return (UInt64(info.numer), UInt64(info.denom))
     }()
@@ -39,16 +39,16 @@ enum ProcScanner {
             &+ (ticks % timebase.denom) &* timebase.numer / timebase.denom
     }
 
-    // Stałe z libproc.h — nie importują się do Swifta jako symbole.
+    // Constants from libproc.h — they are not imported into Swift as symbols.
     private static let PROC_ALL_PIDS: UInt32 = 1
     private static let PROC_PIDTASKALLINFO: Int32 = 2
     private static let RUSAGE_INFO_V4: Int32 = 4
 
-    /// Zmierzone: 1048 procesów → ~2,3 ms na pełną próbkę (0,078% CPU przy oknie 3 s).
+    /// Measured: 1048 processes → ~2.3 ms per full sample (0.078% CPU with a 3 s window).
     static func listPIDs() -> [Int32] {
         let needed = proc_listpids(PROC_ALL_PIDS, 0, nil, 0)
         guard needed > 0 else { return [] }
-        // zapas na procesy powstałe między dwoma wywołaniami
+        // headroom for processes spawned between the two calls
         let capacity = Int(needed) / MemoryLayout<Int32>.size + 64
         var buffer = [Int32](repeating: 0, count: capacity)
         let got = proc_listpids(PROC_ALL_PIDS, 0, &buffer,
@@ -77,8 +77,8 @@ enum ProcScanner {
         return rc == 0 ? info : nil
     }
 
-    /// Dwa syscalle na proces. Zwraca nil dla procesów cudzych/roota — to normalne,
-    /// ~27% procesów w systemie jest nieczytelnych i celowo je pomijamy.
+    /// Two syscalls per process. Returns nil for other users'/root processes — that is normal,
+    /// ~27% of the processes on the system are unreadable and we skip them on purpose.
     static func sample(_ pid: Int32, at now: Date) -> (ProcMetrics, uid_t, String, Int32, Date)? {
         guard let t = taskAllInfo(pid) else { return nil }
         let ru = rusage(pid)
@@ -110,15 +110,15 @@ enum ProcScanner {
                 Int32(bitPattern: t.pbsd.pbi_ppid), started)
     }
 
-    /// Terminal sterujący procesu — to samo, co kolumna TTY w `ps`.
+    /// The controlling terminal of a process — the same as the TTY column in `ps`.
     ///
-    /// `nil` znaczy „brak" (`ps` drukuje wtedy `??`). To jest mechanizm stojący za całym
-    /// zjawiskiem sierot: agent odpala polecenia przez potoki, bo musi przechwycić stdout,
-    /// więc dziecko nigdy nie dostaje PTY. Bez terminala sterującego nie ma SIGHUP przy
-    /// zamknięciu okna, a bez SIGHUP nic nigdy nie każe temu procesowi umrzeć.
+    /// `nil` means "none" (`ps` prints `??` then). This is the mechanism behind the whole
+    /// orphan phenomenon: an agent runs commands through pipes, because it has to capture stdout,
+    /// so the child never gets a PTY. Without a controlling terminal there is no SIGHUP when the
+    /// window is closed, and without SIGHUP nothing ever tells the process to die.
     ///
-    /// Sam PPID == 1 mówi tylko, że rodzic umarł. Brak terminala mówi, DLACZEGO nikt
-    /// go po tym nie posprzątał — i jest niezależnym, tanim potwierdzeniem diagnozy.
+    /// PPID == 1 alone only says that the parent died. The missing terminal says WHY nobody
+    /// cleaned it up afterwards — and it is an independent, cheap confirmation of the diagnosis.
     static func controllingTTY(_ pid: Int32) -> String? {
         let PROC_PIDTBSDINFO: Int32 = 3
         var info = proc_bsdinfo()
@@ -130,26 +130,26 @@ enum ProcScanner {
         return String(format: "ttys%03d", info.e_tdev & 0xFF_FFFF)
     }
 
-    /// Ślad agenta odczytany ze ZMIENNYCH ŚRODOWISKOWYCH procesu.
+    /// The agent's trace, read from the process's ENVIRONMENT VARIABLES.
     ///
-    /// To jest pomiar, nie zgadywanie po nazwie binarki. Środowisko dziedziczy się przez
-    /// `fork`/`exec`, więc potomek nosi te znaczniki przez całe życie — także wtedy, gdy
-    /// rodzic dawno umarł i `ppid` wynosi 1. Dzięki temu da się przypisać sesję nawet
-    /// procesom osieroconym, zanim Stray w ogóle wystartował.
+    /// This is a measurement, not a guess based on the binary's name. The environment is inherited via
+    /// `fork`/`exec`, so a descendant carries these markers for its whole life — even when the
+    /// parent died long ago and `ppid` is 1. That makes it possible to assign a session even to
+    /// processes that were orphaned before Stray ever started.
     struct AgentEnv: Sendable {
         let vendor: String        // "claude", "codex", "cursor", "aider"
-        let sessionID: String?    // stabilny identyfikator sesji
-        let agentPID: Int32?      // PID sesji, która ten proces uruchomiła
+        let sessionID: String?    // stable session identifier
+        let agentPID: Int32?      // PID of the session that launched this process
         let entrypoint: String?   // "cli", "vscode", …
     }
 
-    /// Klucze, których wartości wolno nam odczytać. Wszystko poza tą listą jest
-    /// odrzucane, zanim opuści funkcję parsującą.
+    /// Keys whose values we are allowed to read. Everything outside this list is
+    /// discarded before it leaves the parsing function.
     ///
-    /// To nie jest nadgorliwość: obok znaczników leży `CLAUDE_CODE_MESSAGING_TOKEN`,
-    /// czyli żywy sekret. Czytanie cudzego środowiska oznacza przechodzenie obok
-    /// haseł, kluczy API i tokenów — więc bierzemy wyłącznie to, co nazwane, i nigdy
-    /// nie zatrzymujemy reszty ani na chwilę dłużej niż trwa pętla.
+    /// This is not overzealousness: right next to the markers sits `CLAUDE_CODE_MESSAGING_TOKEN`,
+    /// a live secret. Reading someone else's environment means walking past
+    /// passwords, API keys and tokens — so we take only what is named, and never
+    /// retain the rest for even a moment longer than the loop lasts.
     private static let allowedEnvKeys: Set<String> = [
         "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "CLAUDE_CODE_ENTRYPOINT",
         "CODEX_SESSION_ID", "CODEX_PID", "CODEX_ENTRYPOINT",
@@ -157,19 +157,19 @@ enum ProcScanner {
         "AIDER_SESSION_ID", "GEMINI_CLI_SESSION_ID",
     ]
 
-    /// Dodatkowa blokada na wypadek, gdyby lista wyżej kiedyś urosła nieostrożnie.
+    /// An additional safeguard in case the list above ever grows carelessly.
     private static func isSecretKey(_ key: String) -> Bool {
         let k = key.uppercased()
         return k.contains("TOKEN") || k.contains("SECRET") || k.contains("PASSWORD")
             || k.contains("KEY") || k.contains("AUTH") || k.contains("CREDENTIAL")
     }
 
-    /// Pełna linia poleceń przez KERN_PROCARGS2.
-    /// Droższe niż proc_pidinfo, więc wołane WYŁĄCZNIE raz, przy pierwszym zobaczeniu procesu.
+    /// The full command line via KERN_PROCARGS2.
+    /// More expensive than proc_pidinfo, so called ONLY once, when a process is first seen.
     ///
-    /// Układ bufora: [int32 argc][exec_path\0][\0 padding][argv0\0][argv1\0]...[envp]
-    /// Jeden `sysctl` daje i argumenty, i środowisko — więc czytamy oba naraz.
-    /// Wołane wyłącznie raz na proces, przy pierwszym zobaczeniu.
+    /// Buffer layout: [int32 argc][exec_path\0][\0 padding][argv0\0][argv1\0]...[envp]
+    /// One `sysctl` yields both the arguments and the environment — so we read both at once.
+    /// Called only once per process, when it is first seen.
     static func processInfo(_ pid: Int32) -> (command: String?, agent: AgentEnv?) {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
@@ -184,18 +184,18 @@ enum ProcScanner {
         guard argc > 0 else { return (nil, nil) }
 
         var i = MemoryLayout<Int32>.size
-        while i < size && buffer[i] != 0 { i += 1 }   // przeskocz exec_path
-        while i < size && buffer[i] == 0 { i += 1 }   // przeskocz wyrównanie
+        while i < size && buffer[i] != 0 { i += 1 }   // skip exec_path
+        while i < size && buffer[i] == 0 { i += 1 }   // skip padding
 
         var args: [String] = []
         var env: [String: String] = [:]
         var current = [CChar]()
         var seen: Int32 = 0
 
-        // Pierwsze bajty nazw wszystkich interesujących zmiennych: C (CLAUDE/CODEX/CURSOR),
-        // A (AIDER), G (GEMINI). Sprawdzenie jednego bajtu odsiewa ~95% środowiska,
-        // ZANIM powstanie jakikolwiek String — a to właśnie alokacje kosztowały,
-        // nie sam odczyt: mediana taktu skoczyła przez nie z ~4 do ~9 ms.
+        // First bytes of the names of all the variables we care about: C (CLAUDE/CODEX/CURSOR),
+        // A (AIDER), G (GEMINI). Checking a single byte filters out ~95% of the environment
+        // BEFORE any String is created — and it was the allocations that cost,
+        // not the read itself: they made the tick median jump from ~4 to ~9 ms.
         let interestingFirstBytes: Set<CChar> = [67, 65, 71]   // 'C', 'A', 'G'
 
         while i < size {
@@ -214,8 +214,8 @@ enum ProcScanner {
                     seen += 1
                 } else if let eq = piece.firstIndex(of: "=") {
                     let key = String(piece[piece.startIndex..<eq])
-                    // Wartość bierzemy TYLKO dla nazwanych kluczy. Reszta — w tym
-                    // tokeny leżące tuż obok — jest porzucana natychmiast.
+                    // We take the value ONLY for named keys. The rest — including
+                    // tokens lying right next to them — is discarded immediately.
                     if allowedEnvKeys.contains(key), !isSecretKey(key) {
                         env[key] = String(piece[piece.index(after: eq)...])
                     }
@@ -254,13 +254,13 @@ enum ProcScanner {
         return nil
     }
 
-    /// Zgodność wstecz dla miejsc, które potrzebują tylko linii poleceń.
+    /// Backward compatibility for call sites that need only the command line.
     static func commandLine(_ pid: Int32) -> String? { processInfo(pid).command }
 
-    /// Czy proces nasłuchuje na porcie TCP i ile ma nawiązanych połączeń.
+    /// Whether the process listens on a TCP port and how many established connections it has.
     ///
-    /// To rozstrzyga najtrudniejsze pytanie produktu: sierota "w użyciu" kontra sierota martwa.
-    /// Metro z podpiętym symulatorem ma połączenia. Zapomniany `next dev` nie ma żadnych.
+    /// This settles the hardest question in the product: an orphan that is "in use" versus a dead one.
+    /// Metro with a simulator attached has connections. A forgotten `next dev` has none.
     static func socketState(_ pid: Int32) -> (listeningPorts: [Int], established: Int) {
         let PROC_PIDLISTFDS: Int32 = 1
         let PROC_PIDFDSOCKETINFO: Int32 = 3

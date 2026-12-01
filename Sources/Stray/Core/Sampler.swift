@@ -2,53 +2,53 @@ import Foundation
 
 
 
-/// Pętla próbkowania. Utrzymuje metadane, historię i — najważniejsze —
-/// pamięć o przodkach procesów, zanim te osierocieją.
+/// The sampling loop. Maintains metadata, history and — most importantly —
+/// the memory of process ancestors, before those processes get orphaned.
 final class Sampler {
-    /// 120 próbek × 3 s = 10 minut historii. Wystarcza na detekcję wycieku (D3),
-    /// a przy ~750 czytelnych procesach kosztuje kilka MB.
+    /// 120 samples × 3 s = 10 minutes of history. Enough to detect a leak (D3),
+    /// and with ~750 readable processes it costs a few MB.
     static let historyDepth = 120
     static let interval: TimeInterval = 3.0
 
     private var metas: [Int32: ProcMeta] = [:]
     private var history: [Int32: RingBuffer<ProcMetrics>] = [:]
-    /// Historia stanu gniazd — tylko dla kandydatów, bo odczyt deskryptorów
-    /// jest znacznie droższy niż zwykła próbka i nie ma sensu robić go dla 765 procesów.
+    /// Socket state history — only for candidates, because reading file descriptors
+    /// is much more expensive than a regular sample and there is no point doing it for 765 processes.
     private var sockets: [Int32: RingBuffer<SocketSample>] = [:]
     private let ownUID = getuid()
 
-    /// Koszt własny — narzędzie do łapania żarłoków musi publicznie pokazywać swój rachunek.
+    /// Own cost — a tool that catches resource hogs has to publicly show its own bill.
     ///
-    /// Mediana, nie ostatni odczyt. Pojedyncze takty skaczą (pierwszy kosztuje ~29 ms,
-    /// bo czyta linię poleceń i środowisko wszystkich 780 procesów; każdy nowy proces
-    /// dokłada jeden `sysctl`), więc raportowanie ostatniej próbki dawało odczyty
-    /// od 3,9 do 13,2 ms dla tego samego stanu ustalonego.
+    /// A median, not the last reading. Individual ticks jump around (the first costs ~29 ms,
+    /// because it reads the command line and environment of all 780 processes; every new process
+    /// adds one `sysctl`), so reporting the last sample gave readings
+    /// from 3.9 to 13.2 ms for the same steady state.
     private(set) var lastScanMillis: Double = 0
     private var recentCosts = RingBuffer<Double>(capacity: 20)
 
-    /// Rzeczywisty koszt procesora, mierzony tak samo jak dla każdego innego procesu:
-    /// przez `proc_pid_rusage` na samym sobie.
+    /// The actual CPU cost, measured the same way as for any other process:
+    /// via `proc_pid_rusage` on ourselves.
     ///
-    /// Poprzednia wersja mierzyła stoperem czas ZEGAROWY skanu i podawała go jako
-    /// zużycie CPU. To dwie różne rzeczy: takt trwa 7–10 ms zegarowo, ale procesora
-    /// zużywa 1 ms — reszta to czekanie na syscalle i wywłaszczenia. Aplikacja
-    /// zawyżała własny rachunek dziesięciokrotnie i sprowokowała pogoń
-    /// za nieistniejącą regresją wydajności.
+    /// The previous version used a stopwatch to measure the scan's WALL-CLOCK time and reported it as
+    /// CPU usage. Those are two different things: a tick takes 7–10 ms of wall-clock time, but uses
+    /// only 1 ms of CPU — the rest is waiting on syscalls and preemption. The app
+    /// overstated its own bill tenfold and set off a chase
+    /// after a performance regression that did not exist.
     private var lastSelfCPU: UInt64 = 0
     private var lastSelfCPUAt: Date?
     private var selfCPUSamples = RingBuffer<Double>(capacity: 20)
 
-    /// Udział jednego rdzenia, w procentach — liczba, którą wolno pokazać użytkownikowi.
+    /// Share of a single core, in percent — a number that is safe to show to the user.
     var selfCPUPercent: Double {
         let values = selfCPUSamples.values.sorted()
         guard !values.isEmpty else { return 0 }
         return values[values.count / 2]
     }
-    /// Koszt pierwszego taktu — jednorazowy, więc trzymany osobno i nigdy
-    /// niewliczany do mediany. Wrzucony do wspólnego worka zawyżał ją dwukrotnie.
+    /// The cost of the first tick — a one-off, so it is kept separately and never
+    /// included in the median. Thrown into the shared pool, it inflated the median twofold.
     private(set) var coldStartMillis: Double = 0
 
-    /// Mediana kosztu ostatnich taktów — liczba, którą wolno pokazać użytkownikowi.
+    /// Median cost of the most recent ticks — a number that is safe to show to the user.
     var medianScanMillis: Double {
         let sorted = recentCosts.values.sorted()
         guard !sorted.isEmpty else { return 0 }
@@ -56,21 +56,21 @@ final class Sampler {
     }
     private(set) var trackedCount: Int = 0
 
-    /// Jedna próbka całego systemu. Zwraca okna gotowe dla detektorów.
+    /// One sample of the whole system. Returns windows ready for the detectors.
     @discardableResult
     func tick(now: Date = Date()) -> [ProcWindow] {
         let started = Date()
-        // Pomiar obejmuje CAŁY takt, łącznie z budowaniem okien.
+        // The measurement covers the ENTIRE tick, including building the windows.
         //
-        // Wcześniej kończył się zaraz po pętli próbkującej i pomijał dwie najdroższe
-        // fazy — sondowanie gniazd i budowanie okien. Aplikacja raportowała „takt 2,6 ms"
-        // przy takcie, który kosztował 247 ms. Liczba, którą program podaje o sobie,
-        // musi obejmować całą pracę, którą wykonuje.
+        // It used to end right after the sampling loop and skipped the two most expensive
+        // phases — socket probing and window building. The app reported a "2.6 ms tick"
+        // for a tick that cost 247 ms. A number a program reports about itself
+        // has to cover all the work it does.
         defer {
             lastScanMillis = Date().timeIntervalSince(started) * 1000
             if coldStartMillis == 0 {
-                // Pierwszy takt czyta linię poleceń i środowisko KAŻDEGO procesu.
-                // Późniejsze robią to tylko dla nowych, więc mieszanie ich to błąd pomiaru.
+                // The first tick reads the command line and environment of EVERY process.
+                // Later ones do that only for new processes, so mixing them in is a measurement error.
                 coldStartMillis = lastScanMillis
             } else {
                 recentCosts.append(lastScanMillis)
@@ -82,15 +82,15 @@ final class Sampler {
         for pid in pids {
             guard let (metrics, uid, name, ppid, startedAt) = ProcScanner.sample(pid, at: now)
             else { continue }
-            // Tylko własny UID — procesów roota i tak nie moglibyśmy ubić.
+            // Own UID only — we could not kill root's processes anyway.
             guard uid == ownUID else { continue }
             alive.insert(pid)
 
             if metas[pid] == nil {
-                // Pierwsze zobaczenie: TERAZ jest jedyny moment, gdy rodzic jeszcze żyje
-                // i da się zapisać linię przodków.
+                // First sighting: NOW is the only moment when the parent is still alive
+                // and the ancestry chain can be recorded.
                 let ancestry = buildAncestry(startingFrom: ppid)
-                // Jeden sysctl daje i argumenty, i znaczniki środowiskowe.
+                // One sysctl yields both the arguments and the environment markers.
                 let info = ProcScanner.processInfo(pid)
                 let cmd = info.command ?? name
                 metas[pid] = ProcMeta(
@@ -110,7 +110,7 @@ final class Sampler {
             history[pid]?.append(metrics)
         }
 
-        // sprzątanie po procesach, które zniknęły
+        // clean up after processes that have disappeared
         for pid in metas.keys where !alive.contains(pid) {
             metas.removeValue(forKey: pid)
             history.removeValue(forKey: pid)
@@ -119,21 +119,21 @@ final class Sampler {
         measureSelf(at: Date())
         trackedCount = metas.count
 
-        // Gniazda: wyłącznie osierocone narzędzia deweloperskie. Na maszynie źródłowej
-        // to dwa procesy z 765, więc koszt jest pomijalny, a zysk duży —
-        // JEDEN odczyt w chwili kliknięcia nie odróżnia serwera używanego
-        // od takiego, w którym wisi zapomniany websocket.
-        // Mapa dzieci budowana RAZ. Poprzednia wersja wołała childMap() wewnątrz pętli,
-        // czyli przebudowywała ją dla każdego kandydata osobno — koszt własny skoczył
-        // z 4,0 do 7,1 ms na próbkę.
-        // Mapa dzieci i RSS — JEDEN przebieg po historii na takt.
+        // Sockets: orphaned developer tools only. On the source machine
+        // that is two processes out of 765, so the cost is negligible and the payoff large —
+        // ONE reading at the moment of the click cannot tell a server that is in use
+        // from one holding a forgotten websocket.
+        // The children map is built ONCE. The previous version called childMap() inside the loop,
+        // i.e. rebuilt it separately for every candidate — the own cost jumped
+        // from 4.0 to 7.1 ms per sample.
+        // The children and RSS maps — ONE pass over the history per tick.
         //
-        // Były dwa: `childMap()` dla sondowania gniazd i drugi, niemal identyczny,
-        // dla metryk poddrzewa. Do tego `childMap` czytał ostatnią próbkę przez
-        // `ring.values.last`, czyli kopiował CAŁY 120-elementowy bufor plus alokował
-        // tablicę, żeby wziąć z niej jeden element — dla każdego z ~500 procesów,
-        // w każdym takcie. Ten sam błąd naprawiono już raz w innym miejscu; tutaj
-        // został, bo drugie wywołanie wyglądało jak niewinny pomocnik.
+        // There used to be two: `childMap()` for socket probing and a second, nearly identical one
+        // for subtree metrics. On top of that, `childMap` read the last sample via
+        // `ring.values.last`, i.e. it copied the ENTIRE 120-element buffer and allocated an
+        // array just to take one element from it — for each of ~500 processes,
+        // on every tick. The same bug had already been fixed once elsewhere; here it
+        // survived because the second call looked like an innocent helper.
         var children: [Int32: [Int32]] = [:]
         var rssByPID: [Int32: UInt64] = [:]
         for (pid, ring) in history {
@@ -160,12 +160,12 @@ final class Sampler {
 
         return metas.compactMap { pid, meta in
             guard let ring = history[pid], ring.count > 0 else { return nil }
-            // Pełne okno budujemy TYLKO dla kandydatów.
+            // We build the full window ONLY for candidates.
             //
-            // Wcześniej powstawało dla wszystkich 789 procesów co takt: kopia do 120 próbek
-            // plus przejście poddrzewa, czyli ~95 tysięcy kopii struktur na takt —
-            // w przytłaczającej większości dla bezczynnych demonów systemowych,
-            // które nie mają szansy wywołać żadnego detektora.
+            // It used to be built for all 789 processes on every tick: a copy of up to 120 samples
+            // plus a subtree walk, i.e. ~95 thousand struct copies per tick —
+            // overwhelmingly for idle system daemons
+            // that have no chance of triggering any detector.
             guard isCandidate(meta: meta, ring: ring) else { return nil }
             let samples = ring.values
             let kids = descendants(of: pid, children: children)
@@ -176,13 +176,13 @@ final class Sampler {
         }
     }
 
-    /// Tani filtr wstępny, liczony z DWÓCH ostatnich próbek — bez kopiowania historii.
+    /// A cheap pre-filter, computed from the LAST TWO samples — without copying the history.
     ///
-    /// Musi przepuścić wszystko, co może zainteresować którykolwiek detektor albo księgę.
-    /// Kryteria są celowo hojne: pomyłka w tę stronę kosztuje kilka mikrosekund,
-    /// pomyłka w drugą oznacza przeoczone znalezisko.
+    /// It must let through everything that might interest any detector or the ledger.
+    /// The criteria are deliberately generous: an error in that direction costs a few microseconds,
+    /// an error in the other direction means a missed finding.
     private func isCandidate(meta: ProcMeta, ring: RingBuffer<ProcMetrics>) -> Bool {
-        // wszystko, co należy do AI — potrzebne księdze śladu
+        // everything that belongs to AI — needed by the footprint ledger
         if meta.agentEnv != nil { return true }
         if AgentSignatures.isAgent(name: meta.name, command: meta.command) { return true }
         if meta.agentSession != nil { return true }
@@ -190,13 +190,13 @@ final class Sampler {
         let samples = ring.lastTwo
         guard let latest = samples.1 else { return false }
 
-        // sierota będąca narzędziem deweloperskim — D2
+        // an orphan that is a developer tool — D2
         if latest.ppid == 1 && meta.isOrphanableDevTool { return true }
 
-        // cokolwiek dużego w pamięci — D3 łapie wycieki liczone w setkach MB
+        // anything large in memory — D3 catches leaks measured in hundreds of MB
         if latest.rss > 100 * 1_048_576 { return true }
 
-        // cokolwiek, co realnie pali procesor — D1
+        // anything that actually burns CPU — D1
         if let previous = samples.0 {
             let elapsed = latest.at.timeIntervalSince(previous.at)
             if elapsed > 0, latest.cpuNanos >= previous.cpuNanos {
@@ -207,7 +207,7 @@ final class Sampler {
         return false
     }
 
-    /// Ten sam pomiar, którym mierzymy cudze procesy — zastosowany do siebie.
+    /// The same measurement we use for other people's processes — applied to ourselves.
     private func measureSelf(at now: Date) {
         guard let (metrics, _, _, _, _) = ProcScanner.sample(getpid(), at: now) else { return }
         defer { lastSelfCPU = metrics.cpuNanos; lastSelfCPUAt = now }
@@ -218,8 +218,8 @@ final class Sampler {
         selfCPUSamples.append(cpuSeconds / elapsed * 100)
     }
 
-    /// Wszyscy potomkowie, wszerz. Limit głębokości chroni przed cyklem
-    /// w wypadku niespójnej próbki (proces zniknął w trakcie skanu).
+    /// All descendants, breadth-first. The depth limit guards against a cycle
+    /// in case of an inconsistent sample (a process vanished mid-scan).
     private func descendants(of pid: Int32, children: [Int32: [Int32]],
                              maxDepth: Int = 12) -> [Int32] {
         var result: [Int32] = []
@@ -233,8 +233,8 @@ final class Sampler {
         return result
     }
 
-    /// Idzie w górę drzewa PPID i zbiera nazwy przodków.
-    /// Wołane tylko raz na proces, bo tylko wtedy ma sens — potem rodzic może już nie żyć.
+    /// Walks up the PPID tree and collects the ancestors' names.
+    /// Called only once per process, because that is the only time it makes sense — afterwards the parent may be gone.
     private func buildAncestry(startingFrom ppid: Int32, maxDepth: Int = 8) -> [String] {
         var chain: [String] = []
         var current = ppid

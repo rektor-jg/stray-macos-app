@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Ekran potwierdzenia. Świadomie gadatliwy: to jedyne miejsce w aplikacji,
-/// gdzie kliknięcie robi coś, czego nie da się cofnąć restartem.
+/// Confirmation screen. Deliberately verbose: this is the only place in the app
+/// where a click does something that can't be undone by a restart.
 ///
-/// KARTA, nie `.sheet` — i to nie jest kwestia gustu. `MenuBarExtra(.window)` zamyka
-/// swój panel, gdy ten przestaje być oknem kluczowym, a arkusz mu ten klucz odbiera.
-/// Efekt: „Anuluj" wyglądało jak wyjście z aplikacji. Pokazuje ją `ModalLayer`.
+/// A CARD, not a `.sheet` — and this is not a matter of taste. `MenuBarExtra(.window)` closes
+/// its panel when it stops being the key window, and a sheet takes that key away.
+/// The effect: "Cancel" looked like quitting the app. `ModalLayer` shows it.
 struct DeleteConfirmCard: View {
     let items: [DiskItem]
     @ObservedObject var engine: Engine
@@ -59,8 +59,8 @@ struct DeleteConfirmCard: View {
                 Button(L("disk.cancel")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                // Trwałe usunięcie schowane w menu, nie obok głównego przycisku —
-                // nie chcemy, żeby dało się w nie trafić przez pomyłkę.
+                // Permanent deletion is tucked into a menu, not next to the main button —
+                // we don't want it to be possible to hit it by mistake.
                 Menu {
                     Button(L("disk.deleteperm"), role: .destructive) {
                         engine.deleteDisk(items, permanent: true); dismiss()

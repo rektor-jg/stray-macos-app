@@ -213,3 +213,23 @@
 "source.unknown" = "Origin unknown";
 "source.summary" = "%d left behind · %@";
 "overview.processes.sub2" = "%d CLI sessions · %d app · %d descendants";
+
+/* --- błędy kasowania --- */
+"disk.err.notdeletable" = "%@: marked as unsafe to delete";
+"disk.err.outsidesandbox" = "%@: outside the allowed directories";
+"disk.err.symlink" = "%@: symbolic link — left alone";
+"disk.err.vanished" = "%@: no longer exists";
+"disk.err.projectcameback" = "%@: the source project exists again";
+"disk.err.failed" = "%@: the system refused to delete it";
+
+/* --- diagnoza ze stosu i raport --- */
+"stack.regex" = "regex engine — likely catastrophic backtracking";
+"stack.regex.js" = "JS regex engine — likely catastrophic backtracking";
+"stack.malloc" = "heavy memory allocation";
+"stack.gc" = "garbage collector loop";
+"stack.mutex" = "waiting on a mutex — possibly a deadlocked thread";
+"stack.io" = "waiting on I/O";
+"stack.json" = "parsing JSON — possibly a huge input";
+"report.origin" = "Origin: %@";
+"report.diagnosis" = "**Diagnosis:** %@";
+"report.stack" = "stack (sample)";

@@ -1,12 +1,12 @@
 import Foundation
 
 enum Titles {
-    /// Sesja-źródło znaleziska. Środowisko daje PID sesji; sprawdzamy, czy żyje,
-    /// i dociągamy jej terminal — bo „ttys000" jest dla człowieka adresem,
-    /// a „PID 2061" tylko liczbą.
+    /// The session that is the source of a finding. The environment gives the session's PID;
+    /// we check whether it is alive and fetch its terminal — because "ttys000" is an address
+    /// to a human, while "PID 2061" is just a number.
     static func source(for meta: ProcMeta) -> SessionSource? {
         guard let env = meta.agentEnv else {
-            // zapas: linia przodków bez środowiska — wiemy „kto", nie wiemy „która"
+            // fallback: an ancestry line without the environment — we know "who", not "which"
             guard let vendor = meta.agentSession else { return nil }
             return SessionSource(vendor: vendor, sessionID: nil, pid: nil, alive: false, tty: nil)
         }
@@ -17,7 +17,7 @@ enum Titles {
                              pid: pid, alive: alive, tty: tty)
     }
 
-    /// Zwięzła nazwa do listy: "next dev :3111" zamiast 200 znaków argv.
+    /// A concise name for the list: "next dev :3111" instead of 200 characters of argv.
     static func short(for meta: ProcMeta) -> String {
         let cmd = meta.command
         for marker in ["next dev", "expo start", "vite", "metro", "webpack", "nodemon",
@@ -30,8 +30,8 @@ enum Titles {
         return meta.name
     }
 
-    /// Wyciąga numer portu bez regexa — świadomie, bo ten projekt powstał
-    /// przez catastrophic backtracking w cudzym regexie.
+    /// Extracts the port number without a regex — deliberately, because this project came
+    /// into being through catastrophic backtracking in somebody else's regex.
     private static func extractPort(_ cmd: String) -> String? {
         let tokens = cmd.split(separator: " ").map(String.init)
         for (i, t) in tokens.enumerated() {
@@ -47,8 +47,8 @@ enum Titles {
     }
 
     static func attribution(for meta: ProcMeta) -> String? {
-        // Środowisko: pomiar. Działa nawet dla sierot, bo dziedziczy się przez exec
-        // i przeżywa śmierć rodzica.
+        // The environment: a measurement. It works even for orphans, because it is inherited
+        // across exec and survives the parent's death.
         if let env = meta.agentEnv {
             let who = meta.sessionLabel ?? env.vendor
             if let pid = env.agentPID, ProcessActions.isAlive(pid) {
@@ -63,8 +63,9 @@ enum Titles {
             return L("attribution.agent", agent, meta.originalPPID)
         }
         guard !meta.originalAncestry.isEmpty else {
-            // Stray wystartował już po osieroceniu — linii przodków nie ma jak odtworzyć.
-            // Od następnego takiego procesu będzie, bo zobaczymy go za życia rodzica.
+            // Stray started after the orphaning — there is no way to reconstruct the ancestry line.
+            // From the next such process on there will be one, because we will see it while
+            // its parent is alive.
             return meta.originalPPID <= 1 ? L("attribution.unknown") : nil
         }
         return L("attribution.parent", meta.originalAncestry.prefix(3).joined(separator: " ← "))

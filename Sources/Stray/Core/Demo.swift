@@ -1,14 +1,14 @@
 import Foundation
 
-/// Tryb demo (`Stray --demo`): stały, zmyślony stan do zrzutów ekranu i nagrań.
+/// Demo mode (`Stray --demo`): a fixed, made-up state for screenshots and recordings.
 ///
-/// Prawdziwy ekran pokazuje linie poleceń, ścieżki projektów i porty z maszyny,
-/// na której działa — czyli dokładnie to, czego nie chce się wrzucać do README ani
-/// na nagranie. Demo opowiada tę samą historię co README (pętla w regexie, dwie
-/// sieroty po sesji, wyciek), ale na danych, które nic o nikim nie mówią.
+/// The real screen shows command lines, project paths and ports from the machine
+/// it runs on — exactly what you don't want to put in the README or in
+/// a recording. The demo tells the same story as the README (a loop in a regex, two
+/// orphans left by a session, a leak), but with data that says nothing about anyone.
 ///
-/// Silnik w tym trybie NIE próbkuje, NIE skanuje dysku i NIE wysyła żadnych sygnałów:
-/// PID-y poniżej są wymyślone i na prawdziwej maszynie mogą należeć do czegokolwiek.
+/// In this mode the engine does NOT sample, does NOT scan the disk and does NOT send any signals:
+/// the PIDs below are invented and on a real machine could belong to anything.
 struct DemoState {
     let findings: [Finding]
     let tracked: [TrackedProcess]

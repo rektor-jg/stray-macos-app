@@ -1,12 +1,12 @@
 import XCTest
 @testable import Stray
 
-/// Detektory są czystymi funkcjami (okno) -> Finding?, więc testują się bez systemu.
-/// Fixture'y odtwarzają incydent z 18.08.2026, który dał początek projektowi.
+/// Detectors are pure functions (window) -> Finding?, so they can be tested without the system.
+/// The fixtures reproduce the incident of 18.08.2026 that gave rise to the project.
 final class DetectorTests: XCTestCase {
 
-    /// Konfiguracja odcięta od systemu — żaden test nie może zależeć od tego,
-    /// co akurat działa na maszynie.
+    /// A configuration cut off from the system — no test may depend on
+    /// what happens to be running on the machine.
     private func offline(sockets: [Int32: (listeningPorts: [Int], established: Int)] = [:])
         -> DetectorConfig {
         var c = DetectorConfig.default
@@ -14,7 +14,7 @@ final class DetectorTests: XCTestCase {
         return c
     }
 
-    // MARK: - budowanie okien
+    // MARK: - building windows
 
     private func window(
         name: String = "Python",
@@ -71,21 +71,21 @@ final class DetectorTests: XCTestCase {
     // MARK: - D1 Spinner
 
     func testSpinnerCatchesTheOriginalIncident() {
-        // Python, 95% CPU, 1 wątek, 0 wybudzeń, 0 I/O, 6 h 51 min życia.
+        // Python, 95% CPU, 1 thread, 0 wakeups, 0 I/O, 6 h 51 min of uptime.
         let w = window(cpuPercent: 95, threads: 1)
         let f = SpinnerDetector().evaluate(w, config: .default)
-        XCTAssertNotNil(f, "sygnatura zakleszczenia musi zostać wykryta")
+        XCTAssertNotNil(f, "the deadlock signature must be detected")
         XCTAssertEqual(f?.severity, .critical)
         XCTAssertEqual(f?.detector, .spinner)
         XCTAssertEqual(f?.attribution, L("attribution.agent", "claude.exe", Int32(60836)),
-                       "atrybucja niezależna od języka interfejsu")
+                       "attribution independent of the UI language")
     }
 
     func testSpinnerIgnoresBusyProcessThatDoesIO() {
-        // Bundler/kompilator: wysokie CPU, ale pisze na dysk. To NIE jest awaria.
+        // Bundler/compiler: high CPU, but it writes to disk. This is NOT a failure.
         let w = window(cpuPercent: 98, threads: 1, diskGrowthPerSample: 4096)
         XCTAssertNil(SpinnerDetector().evaluate(w, config: .default),
-                     "proces z I/O robi postęp — nie wolno go zgłaszać")
+                     "a process doing I/O is making progress — it must not be reported")
     }
 
     func testSpinnerIgnoresMultithreadedLoad() {
@@ -94,7 +94,7 @@ final class DetectorTests: XCTestCase {
     }
 
     func testSpinnerIgnoresProcessWithWakeups() {
-        // Zdrowy proces oddaje sterowanie — ma wybudzenia.
+        // A healthy process yields control — it has wakeups.
         let w = window(cpuPercent: 90, threads: 1, wakeupsPerSample: 50)
         XCTAssertNil(SpinnerDetector().evaluate(w, config: .default))
     }
@@ -102,14 +102,14 @@ final class DetectorTests: XCTestCase {
     func testSpinnerRespectsGracePeriod() {
         let w = window(ageSeconds: 30, cpuPercent: 99, threads: 1)
         XCTAssertNil(SpinnerDetector().evaluate(w, config: .default),
-                     "świeżo uruchomiony proces jest zawsze niewinny")
+                     "a freshly started process is always innocent")
     }
 
     func testSpinnerIgnoresKnownBuildTool() {
         let w = window(name: "xcodebuild", command: "xcodebuild -scheme App build",
                        cpuPercent: 99, threads: 1)
         XCTAssertNil(SpinnerDetector().evaluate(w, config: .default),
-                     "buildom wolno palić CPU godzinami")
+                     "builds are allowed to burn CPU for hours")
     }
 
     // MARK: - D2 Orphan
@@ -120,18 +120,18 @@ final class DetectorTests: XCTestCase {
                        cpuPercent: 0, threads: 6, rssStartMB: 531)
         let f = OrphanDetector().evaluate(w, config: offline())
         XCTAssertNotNil(f)
-        XCTAssertEqual(f?.title, "next dev :3111", "tytuł ma być czytelny, nie 200 znaków argv")
+        XCTAssertEqual(f?.title, "next dev :3111", "the title must be readable, not 200 characters of argv")
         XCTAssertEqual(f?.severity, .warning)
     }
 
     func testOrphanIgnoresGUIApps() {
-        // KAŻDA aplikacja GUI ma PPID 1 — bez tego filtra zgłosilibyśmy cały Dock.
+        // EVERY GUI app has PPID 1 — without this filter we would report the entire Dock.
         let w = window(
             name: "Brave Browser",
             command: "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
             ppid: 1, ageSeconds: 9 * 3600, cpuPercent: 18, threads: 25)
         XCTAssertNil(OrphanDetector().evaluate(w, config: offline()),
-                     "aplikacja GUI z PPID 1 to norma, nie sierota")
+                     "a GUI app with PPID 1 is normal, not an orphan")
     }
 
     func testOrphanIgnoresYoungProcess() {
@@ -146,8 +146,8 @@ final class DetectorTests: XCTestCase {
         XCTAssertNil(OrphanDetector().evaluate(w, config: offline()))
     }
 
-    /// Regresja: pierwszy skan żywego systemu pokazał 56 MB zamiast 654 MB,
-    /// bo mierzony był tylko proces `npm`, a nie jego wnuk `next-server`.
+    /// Regression: the first scan of a live system showed 56 MB instead of 654 MB,
+    /// because only the `npm` process was measured, not its grandchild `next-server`.
     func testOrphanReclaimCountsWholeSubtree() {
         let w = window(name: "node", command: "npm exec next dev -p 3111",
                        ppid: 1, ageSeconds: 5 * 3600,
@@ -158,12 +158,12 @@ final class DetectorTests: XCTestCase {
         XCTAssertNotNil(f)
         let reclaimMB = Double(f!.reclaimBytes) / 1_048_576
         XCTAssertEqual(reclaimMB, 654, accuracy: 1,
-                       "odzysk musi obejmować całe poddrzewo, nie sam korzeń")
+                       "the reclaim must cover the whole subtree, not just the root")
         XCTAssertTrue(f!.detail.contains { $0.contains("3") },
-                      "opis musi wymieniać liczbę procesów w poddrzewie")
+                      "the description must mention the number of processes in the subtree")
     }
 
-    /// "W użyciu" bije "sierota": Metro z podpiętym symulatorem jest żywe.
+    /// "In use" beats "orphan": Metro with an attached simulator is alive.
     func testOrphanWithLiveConnectionsIsNotAlarming() {
         let w = window(name: "node", command: "npm exec expo start --port 8081",
                        ppid: 1, ageSeconds: 2 * 3600,
@@ -171,16 +171,16 @@ final class DetectorTests: XCTestCase {
                        rssStartMB: 80, descendants: [39861], subtreeExtraMB: 828)
         let cfg = offline(sockets: [39861: (listeningPorts: [8081], established: 10)])
         let f = OrphanDetector().evaluate(w, config: cfg)
-        XCTAssertEqual(f?.severity, .info, "nie wolno alarmować o serwerze, z którego ktoś korzysta")
-        XCTAssertEqual(f?.reclaimBytes, 0, "nic tu nie ma do odzyskania")
+        XCTAssertEqual(f?.severity, .info, "must not raise an alarm about a server that someone is using")
+        XCTAssertEqual(f?.reclaimBytes, 0, "there is nothing to reclaim here")
     }
 
-    /// Historia gniazd bije jednorazowy odczyt: serwer, w którym przez dziesięć minut
-    /// nie pojawiło się ani jedno połączenie, jest martwy niezależnie od tego,
-    /// co pokazuje pojedynczy pomiar.
+    /// Socket history beats a one-off reading: a server that has not seen a single
+    /// connection in ten minutes is dead regardless of
+    /// what a single measurement shows.
     func testOrphanUsesSocketHistoryNotSingleReading() {
         let now = Date()
-        // Przez 10 minut zero połączeń — mimo że sonda chwilowa "widzi" jedno.
+        // Zero connections for 10 minutes — even though the instantaneous probe "sees" one.
         let history = (0..<200).map {
             SocketSample(at: now.addingTimeInterval(-600 + Double($0) * 3),
                          ports: [3111], established: 0)
@@ -190,10 +190,10 @@ final class DetectorTests: XCTestCase {
                        rssStartMB: 800, socketHistory: history)
         let cfg = offline(sockets: [60858: (listeningPorts: [3111], established: 1)])
         let f = OrphanDetector().evaluate(w, config: cfg)
-        XCTAssertEqual(f?.severity, .warning, "brak połączeń w całym oknie = zbędny serwer")
-        // Komunikat okienkowy zawiera czas obserwacji; wariant zapasowy (jeden odczyt) nie.
+        XCTAssertEqual(f?.severity, .warning, "no connections across the whole window = a superfluous server")
+        // The windowed message includes the observation time; the fallback variant (single reading) does not.
         XCTAssertTrue(f!.detail.contains { $0.contains(" min") },
-                      "opis ma podać, jak długo obserwowaliśmy")
+                      "the description must say how long we observed")
     }
 
     func testOrphanWithConnectionsInHistoryStaysInfo() {
@@ -206,11 +206,11 @@ final class DetectorTests: XCTestCase {
                        ppid: 1, ageSeconds: 3 * 3600, cpuPercent: 0, threads: 8,
                        rssStartMB: 700, socketHistory: history)
         let f = OrphanDetector().evaluate(w, config: offline())
-        XCTAssertEqual(f?.severity, .info, "połączenia w oknie = ktoś tego używa")
+        XCTAssertEqual(f?.severity, .info, "connections in the window = someone is using it")
     }
 
-    /// Regresja: komunikat "rodzic (PID 1) już nie żyje" był bez sensu dla procesów,
-    /// które osierociały przed startem Stray.
+    /// Regression: the message "parent (PID 1) is no longer alive" made no sense for processes
+    /// that were orphaned before Stray started.
     func testAttributionAdmitsUnknownOrigin() {
         let meta = ProcMeta(pid: 12672, uid: 501, name: "node",
                             command: "npm exec next dev -p 3111",
@@ -220,17 +220,17 @@ final class DetectorTests: XCTestCase {
         XCTAssertEqual(attribution, L("attribution.unknown"))
     }
 
-    /// Sieroty bez terminala sterującego dostają wyjaśnienie DLACZEGO nikt ich nie sprzątnął.
+    /// Orphans without a controlling terminal get an explanation of WHY nobody cleaned them up.
     func testOrphanExplainsMissingControllingTerminal() {
         let w = window(name: "node", command: "npm exec next dev -p 3111",
                        ppid: 1, ageSeconds: 5 * 3600, cpuPercent: 0, threads: 6, rssStartMB: 500)
-        // fixture domyślnie ma tty: nil — dokładnie stan sieroty po agencie
+        // the fixture has tty: nil by default — exactly the state of an orphan left by an agent
         let f = OrphanDetector().evaluate(w, config: offline())
         XCTAssertTrue(f!.detail.contains { $0.contains("SIGHUP") },
-                      "opis ma tłumaczyć mechanizm: brak PTY = brak SIGHUP")
+                      "the description must explain the mechanism: no PTY = no SIGHUP")
     }
 
-    /// Znalezisko niesie sesję-źródło do grupowania.
+    /// A finding carries its source session for grouping.
     func testFindingCarriesSourceSession() {
         let env = ProcScanner.AgentEnv(vendor: "claude", sessionID: "52cefadb-1234",
                                        agentPID: 2061, entrypoint: "cli")
@@ -263,26 +263,26 @@ final class DetectorTests: XCTestCase {
         XCTAssertNil(LeakDetector().evaluate(w, config: .default))
     }
 
-    // MARK: - maskowanie sekretów
+    // MARK: - secret masking
 
     func testSecretMaskerHidesTokens() {
         let input = "node deploy.js --token=ghp_AbCdEf1234567890XyZ --url https://x.dev"
         let out = SecretMasker.mask(input)
-        XCTAssertFalse(out.contains("AbCdEf1234567890XyZ"), "token nie może trafić do schowka")
-        XCTAssertTrue(out.contains("https://x.dev"), "reszta polecenia ma zostać czytelna")
+        XCTAssertFalse(out.contains("AbCdEf1234567890XyZ"), "the token must not reach the clipboard")
+        XCTAssertTrue(out.contains("https://x.dev"), "the rest of the command must stay readable")
     }
 
     func testSecretMaskerIsLinearOnPathologicalInput() {
-        // Ironia projektu: maskowanie sekretów nie może zawiesić się tak,
-        // jak regex, który dał początek całej aplikacji.
+        // The irony of the project: secret masking must not hang the way
+        // the regex that gave rise to the whole app did.
         let evil = String(repeating: "sk-", count: 20_000)
         let started = Date()
         _ = SecretMasker.mask(evil)
         XCTAssertLessThan(Date().timeIntervalSince(started), 1.0,
-                          "maskowanie musi być liniowe")
+                          "masking must be linear")
     }
 
-    // MARK: - tytuły
+    // MARK: - titles
 
     func testPortExtraction() {
         let meta = ProcMeta(pid: 1, uid: 501, name: "node",

@@ -1,20 +1,20 @@
 import SwiftUI
 
-/// Potwierdzenie ubicia — dla OBU list.
+/// Kill confirmation — for BOTH lists.
 ///
-/// Do wersji 0.3.0 znaleziska ubijały się jednym kliknięciem, z uzasadnieniem, że obok
-/// stoi powód. Dla D1 to prawda. Nie obejmuje jednak sieroty Z NAWIĄZANYMI POŁĄCZENIAMI,
-/// którą `OrphanDetector` oznacza jako `.info` WŁAŚNIE dlatego, że coś z niej korzysta —
-/// czyli najgroźniejsze kliknięcie w programie było jedynym, które nie pytało o zdanie.
+/// Until version 0.3.0 findings were killed with a single click, on the grounds that the
+/// reason is right next to them. For D1 that holds. It does not cover an orphan WITH ESTABLISHED
+/// CONNECTIONS, which `OrphanDetector` flags as `.info` precisely because something is using it —
+/// so the most dangerous click in the program was the only one that didn't ask for an opinion.
 ///
-/// Co pokazać, wie `KillSubject`; ta karta tylko to układa.
+/// What to show is up to `KillSubject`; this card only lays it out.
 ///
-/// KARTA, nie `.sheet`. Arkusz odbiera panelowi `MenuBarExtra` klucz, przez co panel
-/// się zamyka i „Anuluj" wygląda jak wyjście z aplikacji. Pokazuje ją `ModalLayer`.
+/// A CARD, not a `.sheet`. A sheet takes the key from the `MenuBarExtra` panel, which makes the panel
+/// close and "Cancel" look like quitting the app. `ModalLayer` shows it.
 ///
-/// Ostrzeżenie jest kalibrowane do rodzaju procesu. Jedno ogólne „czy na pewno?"
-/// zostaje zignorowane po trzecim razie; „to jest twoja żywa sesja claude na ttys003
-/// i przerwiesz pracę w toku" nie zostaje.
+/// The warning is calibrated to the kind of process. A single generic "are you sure?"
+/// gets ignored by the third time; "this is your live claude session on ttys003
+/// and you will interrupt work in progress" does not.
 struct KillConfirmCard: View {
     let subject: KillSubject
     @ObservedObject var engine: Engine
@@ -34,8 +34,8 @@ struct KillConfirmCard: View {
                 }
             }
 
-            // Co naprawdę zniknie. `terminateTree` idzie od liści w górę, więc korzeń
-            // to nie jest cała odpowiedź — a użytkownik widzi w wierszu tylko korzeń.
+            // What will really disappear. `terminateTree` goes from the leaves up, so the root
+            // is not the whole answer — and the user sees only the root in the row.
             VStack(alignment: .leading, spacing: 4) {
                 note("trash", subject.descendants > 0
                      ? L("kill.confirm.tree", subject.descendants + 1, byteString(subject.subtreeBytes))
@@ -57,9 +57,9 @@ struct KillConfirmCard: View {
             }
 
             HStack {
-                // Anuluj jest akcją domyślną NA KAŻDYM wariancie tego ekranu.
-                // Na liście, na której wszystko jest w porządku, nic destrukcyjnego
-                // nie ma prawa być o jeden Enter od wykonania.
+                // Cancel is the default action on EVERY variant of this screen.
+                // On a list where everything is fine, nothing destructive
+                // has any business being one Enter away from execution.
                 Button(L("disk.cancel")) { dismiss() }
                     .keyboardShortcut(.defaultAction)
                 Spacer()

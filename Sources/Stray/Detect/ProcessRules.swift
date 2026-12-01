@@ -1,24 +1,23 @@
 import Foundation
 
-/// Klasyfikacja procesów — odpowiada na pytanie "czym to w ogóle jest".
+/// Process classification — answers the question "what even is this".
 ///
-/// Najważniejszy plik w projekcie mimo że wygląda najbanalniej: to on decyduje,
-/// czy detektor odezwie się na legalny build. Produkt, który krzyczy przy każdej
-/// kompilacji, zostaje wyłączony w tydzień.
+/// The most important file in the project even though it looks the most trivial: it decides
+/// whether a detector speaks up about a legitimate build. A product that screams at every
+/// compilation gets turned off within a week.
 ///
-/// (Dawniej `Whitelist` — nazwa opisywała tylko połowę tego, co ten typ robił,
-/// bo trzymał też listę ignorowanych przez użytkownika. Ta druga rola żyje
-/// teraz w `IgnoreList`.)
+/// (Formerly `Whitelist` — the name described only half of what this type did, because it
+/// also held the user's ignore list. That second role now lives in `IgnoreList`.)
 enum ProcessRules {
 
-    /// Narzędzia, którym wolno palić 100% CPU godzinami. Build to nie jest awaria.
+    /// Tools that may burn 100% CPU for hours. A build is not a failure.
     private static let buildTools = [
         "xcodebuild", "swift-frontend", "swiftc", "clang", "ld", "gradle", "kotlinc",
         "cargo", "rustc", "go build", "webpack", "esbuild", "rollup", "turbo",
         "cmake", "ninja", "make", "javac", "dart", "flutter", "pod install",
     ]
 
-    /// Procesy CLI, których osierocenie jest podejrzane.
+    /// CLI processes whose orphaning is suspicious.
     private static let devTools: Set<String> = [
         "npm", "npx", "pnpm", "yarn", "bun", "node", "deno",
         "next", "vite", "metro", "expo", "nodemon", "webpack-dev-server",
@@ -33,21 +32,21 @@ enum ProcessRules {
     }
 
     static func isDevTool(_ command: String) -> Bool {
-        // Dopasowanie po CAŁYCH SŁOWACH, żeby "node" nie łapało "/Applications/Nodegraph.app".
+        // Match on WHOLE WORDS, so that "node" does not catch "/Applications/Nodegraph.app".
         //
-        // Podział linii poleceń robimy RAZ. Wcześniej `split` stał wewnątrz domknięcia
-        // przekazanego do `devTools.contains`, więc wykonywał się od nowa dla KAŻDEGO
-        // z 30 tokenów — czyli do 30 przebiegów po całej linii poleceń, na każdy proces,
-        // w każdym takcie. Zmierzone: 100 ms CPU na takt przy 500 procesach, mimo że
-        // funkcja zwracała `false` dla niemal wszystkich.
+        // We split the command line ONCE. Previously `split` sat inside the closure
+        // passed to `devTools.contains`, so it ran afresh for EVERY one of the
+        // 30 tokens — i.e. up to 30 passes over the whole command line, for every process,
+        // on every tick. Measured: 100 ms of CPU per tick with 500 processes, even though
+        // the function returned `false` for almost all of them.
         let words = Set(command.lowercased()
             .split(whereSeparator: { " /=".contains($0) })
             .map(String.init))
         return !words.isDisjoint(with: devTools)
     }
 
-    /// KAŻDA aplikacja GUI ma PPID 1, bo uruchamia ją launchd.
-    /// Bez tego filtra detektor sierot zgłosiłby cały Dock użytkownika.
+    /// EVERY GUI app has PPID 1, because launchd starts it.
+    /// Without this filter the orphan detector would report the user's entire Dock.
     static func isGUIApp(_ command: String) -> Bool {
         command.containsLiteral(".app/Contents/")
             || command.hasPrefix("/System/")

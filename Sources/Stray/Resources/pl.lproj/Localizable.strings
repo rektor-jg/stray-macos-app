@@ -213,3 +213,23 @@
 "source.unknown" = "Pochodzenie nieznane";
 "source.summary" = "zostawiła %d · %@";
 "overview.processes.sub2" = "%d sesje CLI · %d aplikacja · %d potomków";
+
+/* --- błędy kasowania --- */
+"disk.err.notdeletable" = "%@: oznaczone jako niebezpieczne do usunięcia";
+"disk.err.outsidesandbox" = "%@: poza dozwolonymi katalogami";
+"disk.err.symlink" = "%@: dowiązanie symboliczne — nie ruszamy";
+"disk.err.vanished" = "%@: już nie istnieje";
+"disk.err.projectcameback" = "%@: projekt źródłowy znów istnieje";
+"disk.err.failed" = "%@: system odmówił usunięcia";
+
+/* --- diagnoza ze stosu i raport --- */
+"stack.regex" = "silnik regex — prawdopodobny catastrophic backtracking";
+"stack.regex.js" = "silnik regex JS — prawdopodobny catastrophic backtracking";
+"stack.malloc" = "intensywna alokacja pamięci";
+"stack.gc" = "pętla garbage collectora";
+"stack.mutex" = "czeka na muteks — możliwy zakleszczony wątek";
+"stack.io" = "czeka na I/O";
+"stack.json" = "parsowanie JSON — możliwe ogromne wejście";
+"report.origin" = "Pochodzenie: %@";
+"report.diagnosis" = "**Diagnoza:** %@";
+"report.stack" = "stos (sample)";

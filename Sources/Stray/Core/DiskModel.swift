@@ -1,8 +1,8 @@
 import Foundation
 
 enum DiskCategory: String, Codable, Sendable, CaseIterable {
-    case agentData      // własne katalogi agentów
-    case deadArtifact   // artefakt po projekcie, którego już nie ma
+    case agentData      // the agents' own directories
+    case deadArtifact   // leftover artifact of a project that no longer exists
     case buildCache     // DerivedData, gradle, CoreSimulator
     case packageCache   // npm, pnpm, yarn
     case nodeModules
@@ -28,17 +28,17 @@ struct DiskItem: Codable, Sendable, Identifiable {
     let note: String
     let suggestedCommand: String?
 
-    /// Ile z tej pozycji da się realnie usunąć — policzone RAZ, przy skanie.
+    /// How much of this item can realistically be deleted — computed ONCE, at scan time.
     ///
-    /// Dla wszystkiego poza scratchpadami to po prostu `bytes`. Dla nich trzeba
-    /// wejść do katalogu i zmierzyć te podkatalogi, które faktycznie znikną —
-    /// a to znaczy `du` na każdym z nich.
+    /// For everything except scratchpads this is simply `bytes`. For them we have to
+    /// walk into the directory and measure the subdirectories that will actually go away —
+    /// which means `du` on each of them.
     ///
-    /// Pole istnieje, ŻEBY INTERFEJS NIGDY TEGO NIE LICZYŁ. Wcześniej `DiskView`
-    /// wołał `DiskActions.deletableBytes` z ciała widoku, żeby złożyć napis na
-    /// przycisku — a SwiftUI odświeża ciało przy każdym takcie silnika, czyli co 3 s.
-    /// Aplikacja forkowała `du` i chodziła po dysku w kółko, na głównym wątku:
-    /// zmierzone 9,6% rdzenia bez przerwy, przy obiecanych w README 0,03%.
+    /// The field exists SO THAT THE UI NEVER COMPUTES THIS. Previously `DiskView`
+    /// called `DiskActions.deletableBytes` from the view body to build the button label —
+    /// and SwiftUI re-evaluates the body on every engine tick, i.e. every 3 s.
+    /// The app forked `du` and walked the disk in a loop, on the main thread:
+    /// a measured 9.6% of a core, constantly, against the 0.03% promised in the README.
     var deletableBytes: UInt64 = 0
 
     var id: String { path }
@@ -56,15 +56,15 @@ struct DiskReport: Codable, Sendable {
     var reclaimable: UInt64 { items.filter(\.safeToDelete).reduce(0) { $0 + $1.bytes } }
     var grandTotal: UInt64 { items.reduce(0) { $0 + $1.bytes } }
 
-    /// Pozycje pogrupowane po poziomie pewności, od najpewniejszych.
+    /// Items grouped by confidence level, most certain first.
     ///
-    /// Kolejność nie jest kosmetyką. Płaska lista sortowana po rozmiarze stawiała na górze
-    /// największy cache npm — czyli WYWNIOSKOWANY z poszlak — a zmierzone katalogi agenta
-    /// spychała niżej. Użytkownik czyta od góry i kasuje od góry, więc porządek listy
-    /// jest w praktyce rekomendacją. Rekomendować należy pewniaki.
+    /// The order is not cosmetic. A flat list sorted by size put the largest npm cache
+    /// at the top — i.e. one INFERRED from circumstantial evidence — and pushed the measured
+    /// agent directories further down. The user reads from the top and deletes from the top, so
+    /// the list order is in practice a recommendation. What we recommend should be the sure things.
     ///
-    /// Ten sam podział i ta sama kolejność co w `--disk`; wcześniej GUI i CLI
-    /// pokazywały te same dane w dwóch różnych porządkach.
+    /// Same grouping and same order as in `--disk`; previously the GUI and CLI
+    /// showed the same data in two different orders.
     func groupedByConfidence(_ items: [DiskItem]? = nil) -> [(Confidence, [DiskItem])] {
         let source = items ?? self.items
         return [Confidence.measured, .traced, .inferred].compactMap { conf in

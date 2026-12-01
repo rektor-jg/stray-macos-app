@@ -1,14 +1,14 @@
 import Foundation
 
-/// Wspólne czytanie z dysku dla skanera i dla kasowania.
+/// Shared disk reading for the scanner and for deletion.
 ///
-/// Wcześniej ten sam kod żył w dwóch plikach pod dwiema nazwami (`size(of:)`
-/// i `directorySize`), co znaczy, że poprawka w jednym miejscu omijała drugie —
-/// a to akurat kod, który decyduje, ile obiecujemy odzyskać i co wolno skasować.
+/// Previously the same code lived in two files under two names (`size(of:)`
+/// and `directorySize`), which meant a fix in one place bypassed the other —
+/// and this is exactly the code that decides how much we promise to reclaim and what may be deleted.
 enum FileMeasure {
 
-    /// `du -sk`. Świadomy shell-out: na APFS nie ma taniego API na rozmiar katalogu,
-    /// a własna rekurencja po FileManagerze jest wolniejsza niż du.
+    /// `du -sk`. A deliberate shell-out: on APFS there is no cheap API for directory size,
+    /// and our own recursion over FileManager is slower than du.
     static func size(_ path: String) -> UInt64? {
         guard FileManager.default.fileExists(atPath: path) else { return nil }
         let task = Process()
@@ -26,8 +26,8 @@ enum FileMeasure {
         return kb * 1024
     }
 
-    /// Kilka pomiarów naraz. `du` czeka głównie na dysk, nie na procesor,
-    /// więc równoległość skraca pełny skan kilkukrotnie.
+    /// Several measurements at once. `du` waits mostly on the disk, not on the CPU,
+    /// so parallelism cuts a full scan by several times.
     static func sizes(_ paths: [String], maxConcurrent: Int = 6) -> [String: UInt64] {
         var result: [String: UInt64] = [:]
         let lock = NSLock()
@@ -43,8 +43,8 @@ enum FileMeasure {
         return result
     }
 
-    /// `WorkspacePath` z `info.plist` katalogu DerivedData — ścieżka projektu,
-    /// dla którego ten build powstał.
+    /// `WorkspacePath` from the DerivedData directory's `info.plist` — the path of the project
+    /// this build was produced for.
     static func workspacePath(plist: String) -> String? {
         guard let data = FileManager.default.contents(atPath: plist),
               let obj = try? PropertyListSerialization.propertyList(from: data, format: nil),
@@ -52,10 +52,10 @@ enum FileMeasure {
         return dict["WorkspacePath"] as? String
     }
 
-    /// Katalog scratchpadów bieżącego użytkownika.
+    /// The current user's scratchpads directory.
     ///
-    /// Numer w nazwie to UID, nie stała — zaszycie `501` znaczyło, że na każdym
-    /// innym koncie skan po cichu nie znajdował niczego.
+    /// The number in the name is the UID, not a constant — hardcoding `501` meant that on every
+    /// other account the scan silently found nothing.
     static var scratchpadRoot: String { "/private/tmp/claude-\(getuid())" }
     static var scratchpadPrefix: String { "/private/tmp/claude-" }
 }

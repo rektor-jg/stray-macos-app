@@ -1,28 +1,28 @@
 import Foundation
 
-/// JEDYNE miejsce w tym programie, które wychodzi do sieci.
+/// The ONLY place in this program that reaches out to the network.
 ///
-/// Do tej pory binarka nie umiała tego fizycznie i był to świadomy element produktu,
-/// pilnowany testem przelatującym `nm` po symbolach. Ta gwarancja znaczyła tu więcej
-/// niż w zwykłej aplikacji: Stray czyta ZMIENNE ŚRODOWISKOWE CUDZYCH PROCESÓW,
-/// czyli przechodzi obok tokenów, kluczy API i haseł. „Ta binarka nie umie wyjść
-/// do sieci" było częścią jej wiarygodności, a nie ozdobnikiem.
+/// Until now the binary physically could not do this, and that was a deliberate part of the product,
+/// enforced by a test that sweeps the symbols with `nm`. That guarantee meant more here
+/// than in an ordinary app: Stray reads the ENVIRONMENT VARIABLES OF OTHER PEOPLE'S PROCESSES,
+/// i.e. it walks past tokens, API keys and passwords. "This binary cannot reach
+/// the network" was part of its credibility, not a decoration.
 ///
-/// Skoro gwarancja została zmieniona, musi zostać zastąpiona czymś sprawdzalnym,
-/// a nie samą deklaracją. Stąd kształt tego typu:
+/// Since the guarantee has changed, it has to be replaced with something verifiable,
+/// not merely a declaration. Hence the shape of this type:
 ///
-///   · **Domyślnie wyłączone.** Bez świadomego włączenia nie powstaje ani jedno połączenie.
-///   · **Jeden przypięty adres**, zbudowany w osobnej funkcji, żeby test mógł obejrzeć
-///     dokładnie to, co wychodzi — metodę, nagłówki i brak treści.
-///   · **Zapytanie GET bez treści.** Nie ma czym wysłać niczego o maszynie.
-///   · **Sesja efemeryczna** — bez ciasteczek, bez cache'u, bez magazynu poświadczeń.
-///   · **`User-Agent` bez wersji i bez systemu.** Domyślny nagłówek URLSession zdradza
-///     nazwę aplikacji, jej wersję i wersję macOS; nadpisujemy go stałą.
-///   · **Nic nie pobiera i nic nie instaluje.** Najwyżej otwiera przeglądarkę.
+///   · **Off by default.** Without a deliberate opt-in, not a single connection is made.
+///   · **One pinned address**, built in a separate function so that a test can inspect
+///     exactly what goes out — the method, the headers and the absence of a body.
+///   · **A GET request with no body.** There is nothing to send anything about the machine with.
+///   · **An ephemeral session** — no cookies, no cache, no credential storage.
+///   · **A `User-Agent` without the version and without the OS.** The default URLSession header gives away
+///     the app name, its version and the macOS version; we override it with a constant.
+///   · **Downloads nothing and installs nothing.** At most it opens a browser.
 ///
-/// Świadomie NIE ma tu automatycznej instalacji. Program, który sam podmienia własną
-/// binarkę, musi mieć kanał aktualizacji godny zaufania na poziomie tego, co ten program
-/// czyta — a to jest osobna, znacznie większa decyzja niż plakietka w stopce.
+/// There is deliberately NO automatic installation here. A program that replaces its own
+/// binary has to have an update channel trustworthy to the level of what the program
+/// reads — and that is a separate, much bigger decision than a badge in the footer.
 @MainActor
 final class UpdateChecker: ObservableObject {
     static let shared = UpdateChecker()
@@ -32,22 +32,22 @@ final class UpdateChecker: ObservableObject {
         let url: URL
     }
 
-    /// Adres jest przypięty na stałe. Nie pochodzi z konfiguracji ani z odpowiedzi serwera,
-    /// więc nie da się go przekierować niczym poza zmianą kodu.
+    /// The address is pinned permanently. It does not come from configuration or from a server response,
+    /// so it cannot be redirected by anything short of a code change.
     static let endpoint = URL(string:
         "https://api.github.com/repos/rektor-jg/stray-macos-app/releases/latest")!
 
-    /// Nie `private` — test pilnuje, że pod TYM kluczem brak wpisu znaczy „wyłączone".
+    /// Not `private` — a test verifies that under THIS key a missing entry means "disabled".
     static let enabledKey = "stray.updates.enabled"
     private static let lastCheckKey = "stray.updates.lastCheck"
-    /// Raz na dobę. Sprawdzanie przy każdym starcie zamieniłoby plakietkę w licznik uruchomień.
+    /// Once a day. Checking on every launch would turn the badge into a launch counter.
     private static let interval: TimeInterval = 24 * 60 * 60
 
     @Published private(set) var available: Available?
     @Published private(set) var lastError: String?
 
-    /// Domyślnie `false`. `UserDefaults.bool(forKey:)` zwraca `false` dla brakującego
-    /// klucza, więc świeża instalacja nigdy nie odezwie się do sieci sama z siebie.
+    /// Defaults to `false`. `UserDefaults.bool(forKey:)` returns `false` for a missing
+    /// key, so a fresh install never contacts the network on its own.
     @Published var isEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey)
@@ -68,9 +68,9 @@ final class UpdateChecker: ObservableObject {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     }
 
-    /// Zapytanie zbudowane osobno od wysłania — żeby dało się je obejrzeć w teście
-    /// bez dotykania sieci. `nonisolated`, bo nie dotyka stanu: gdyby wymagało
-    /// głównego aktora, audyt tego, co wychodzi, byłby trudniejszy niż sam kod.
+    /// The request is built separately from sending it — so that it can be inspected in a test
+    /// without touching the network. `nonisolated` because it touches no state: if it required
+    /// the main actor, auditing what goes out would be harder than the code itself.
     nonisolated static func request() -> URLRequest {
         var r = URLRequest(url: endpoint)
         r.httpMethod = "GET"
@@ -78,7 +78,7 @@ final class UpdateChecker: ObservableObject {
         r.timeoutInterval = 10
         r.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         r.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        // Stała, bez wersji i bez systemu — nagłówek domyślny zdradzałby oba.
+        // A constant, without the version and the OS — the default header would give away both.
         r.setValue("Stray", forHTTPHeaderField: "User-Agent")
         return r
     }
@@ -102,11 +102,11 @@ final class UpdateChecker: ObservableObject {
         let session = URLSession(configuration: config)
         defer { session.finishTasksAndInvalidate() }
 
-        // Znacznik stawiamy PRZED zapytaniem, nie po udanej odpowiedzi.
+        // We set the marker BEFORE the request, not after a successful response.
         //
-        // Inaczej limituje się tylko sukces: repo bez wydań zwraca 404, brak sieci
-        // rzuca wyjątkiem — i w obu przypadkach próba szłaby przy KAŻDYM starcie.
-        // Doba przerwy ma dotyczyć prób, nie wyników.
+        // Otherwise only success is rate-limited: a repo with no releases returns 404, no network
+        // throws an exception — and in both cases the attempt would happen on EVERY launch.
+        // The one-day pause is meant to apply to attempts, not to results.
         UserDefaults.standard.set(Date(), forKey: Self.lastCheckKey)
 
         do {
@@ -115,8 +115,8 @@ final class UpdateChecker: ObservableObject {
                 lastError = L("update.error"); return
             }
             let release = try JSONDecoder().decode(Release.self, from: data)
-            // Odpowiedź serwera jest DANYMI, nie instrukcją — obie wartości przechodzą
-            // przez bramkę, zanim cokolwiek z nich trafi do interfejsu.
+            // The server's response is DATA, not an instruction — both values go through
+            // the gate before anything from them reaches the UI.
             guard let url = Self.releaseURL(release.html_url),
                   let latest = Self.sanitizedTag(release.tag_name) else {
                 available = nil; lastError = nil; return
@@ -126,37 +126,37 @@ final class UpdateChecker: ObservableObject {
                 : nil
             lastError = nil
         } catch {
-            // Brak sieci nie jest awarią aplikacji — to narzędzie ma działać offline.
+            // No network is not an app failure — this tool is supposed to work offline.
             lastError = L("update.error")
         }
     }
 
-    /// Tylko te dwa pola. Reszta odpowiedzi GitHuba nas nie interesuje i nie jest parsowana.
+    /// Only these two fields. We do not care about the rest of GitHub's response and it is not parsed.
     private struct Release: Decodable {
         let tag_name: String
         let html_url: String
     }
 
-    /// Adres z odpowiedzi serwera — JEDYNE dane z sieci, które w tym programie
-    /// docierają do `NSWorkspace.open` (przez `Link` w stopce, `RootView`).
+    /// The address from the server response — the ONLY data from the network that in this program
+    /// reaches `NSWorkspace.open` (via the `Link` in the footer, `RootView`).
     ///
-    /// `URL(string:)` nie jest walidacją. Przepuszcza `file:///Applications/…`,
-    /// `vscode://…` i każdy inny schemat zarejestrowany przez dowolną zainstalowaną
-    /// aplikację — czyli kliknięcie plakietki „dostępna nowa wersja" mogło uruchomić
-    /// program zamiast otworzyć stronę. Bez tej bramki zdanie z nagłówka tego pliku
-    /// („najwyżej otwiera przeglądarkę") było deklaracją, a nie faktem.
+    /// `URL(string:)` is not validation. It lets through `file:///Applications/…`,
+    /// `vscode://…` and any other scheme registered by any installed
+    /// app — meaning a click on the "new version available" badge could launch a
+    /// program instead of opening a web page. Without this gate the sentence in the header of this file
+    /// ("at most it opens a browser") was a declaration, not a fact.
     ///
-    /// Próg wejścia jest tu NIŻSZY niż podmiana samego wydania: DMG jest podpisany
-    /// Developer ID, notaryzowany i przypięty przez `sha256` w formule Homebrew.
-    /// `html_url` nie ma żadnej z tych trzech ochron — wystarczy proxy przechwytujące
-    /// TLS z zaufanym rootem albo przejęte konto GitHub.
+    /// The bar for entry here is LOWER than for replacing the release itself: the DMG is signed with
+    /// Developer ID, notarized and pinned by `sha256` in the Homebrew formula.
+    /// `html_url` has none of those three protections — a proxy intercepting
+    /// TLS with a trusted root or a hijacked GitHub account is enough.
     ///
-    /// Porównanie idzie PO ETYKIETACH, nie po sufiksie napisu. `hasSuffix(".github.com")`
-    /// przepuszczało host `.github.com` — z pustą etykietą na początku. Schemat i host
-    /// są w URL-ach nierozróżnialne co do wielkości liter (RFC 3986), więc porównanie
-    /// wrażliwe na wielkość odrzucało `HTTPS://GitHub.com` — czyli adres poprawny.
-    /// Ten kierunek pomyłki nie jest groźny, ale kosztuje po cichu całą funkcję:
-    /// plakietka nie pojawiłaby się nigdy i nikt by się nie dowiedział dlaczego.
+    /// The comparison goes BY LABELS, not by string suffix. `hasSuffix(".github.com")`
+    /// let through the host `.github.com` — with an empty label at the start. The scheme and host
+    /// are case-insensitive in URLs (RFC 3986), so a case-sensitive
+    /// comparison rejected `HTTPS://GitHub.com` — a perfectly valid address.
+    /// That direction of error is not dangerous, but it silently costs the whole feature:
+    /// the badge would never appear and nobody would find out why.
     nonisolated static func releaseURL(_ raw: String) -> URL? {
         guard let url = URL(string: raw),
               url.scheme?.lowercased() == "https",
@@ -168,9 +168,9 @@ final class UpdateChecker: ObservableObject {
         return url
     }
 
-    /// Etykieta wersji też pochodzi z sieci i też ląduje w interfejsie.
-    /// Wersja ma kształt: cyfry, kropki, opcjonalne `v` i sufiks przedwydania.
-    /// Wszystko poza tym jest odrzucane, zamiast trafić do napisu w stopce.
+    /// The version tag also comes from the network and also ends up in the UI.
+    /// A version has a shape: digits, dots, an optional `v` and a pre-release suffix.
+    /// Anything outside that is rejected instead of making it into a string in the footer.
     nonisolated static func sanitizedTag(_ raw: String) -> String? {
         guard (1...32).contains(raw.count) else { return nil }
         let allowed = CharacterSet(charactersIn:
@@ -183,8 +183,8 @@ final class UpdateChecker: ObservableObject {
         tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
     }
 
-    /// Porównanie po członach liczbowych, nie leksykograficzne — inaczej „0.10.0"
-    /// wypadłoby starsze niż „0.9.0".
+    /// Comparison by numeric components, not lexicographic — otherwise "0.10.0"
+    /// would come out older than "0.9.0".
     nonisolated static func isNewer(_ candidate: String, than current: String) -> Bool {
         let a = parts(candidate), b = parts(current)
         for i in 0..<max(a.count, b.count) {
@@ -197,7 +197,7 @@ final class UpdateChecker: ObservableObject {
 
     nonisolated private static func parts(_ version: String) -> [Int] {
         normalize(version)
-            .split(separator: "-").first.map(String.init)?          // odetnij "-beta1"
+            .split(separator: "-").first.map(String.init)?          // strip "-beta1"
             .split(separator: ".").map { Int($0) ?? 0 } ?? []
     }
 }

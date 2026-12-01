@@ -1,14 +1,14 @@
 import Foundation
 
-/// Tryb `--scan`: jednorazowy przebieg wypisany na stdout.
+/// `--scan` mode: a one-off pass printed to stdout.
 ///
-/// Istnieje po to, żeby dało się testować detektory na żywym systemie bez GUI —
-/// i żeby dowieść, że działają, zanim powstanie choćby jeden widok.
+/// It exists so that the detectors can be tested on a live system without a GUI —
+/// and to prove that they work before even a single view exists.
 enum CLI {
 
-    /// Tryb `--clean`: WYŁĄCZNIE próba na sucho. Kasowanie żyje w GUI, bo tam jest
-    /// ekran potwierdzenia — narzędzie, które kasuje gigabajty jednym flagiem
-    /// w terminalu, prędzej czy później zrobi to komuś przez pomyłkę.
+    /// `--clean` mode: a dry run ONLY. Deletion lives in the GUI, because that is where the
+    /// confirmation screen is — a tool that deletes gigabytes with a single flag
+    /// in a terminal will sooner or later do it to someone by mistake.
     static func cleanDryRun() {
         let report = DiskScanner.scan { stage in
             FileHandle.standardError.write("\r  \(stage)…            ".data(using: .utf8)!)
@@ -48,7 +48,7 @@ enum CLI {
     }
 
 
-    /// Tryb `--footprint`: te same liczby, które pokazuje ekran Przegląd.
+    /// `--footprint` mode: the same numbers that the Overview screen shows.
     static func footprint(seconds: Int = 12) {
         let sampler = Sampler()
         let ledger = FootprintLedger()
@@ -62,8 +62,8 @@ enum CLI {
         FileHandle.standardError.write("\r".data(using: .utf8)!)
 
         let live = ledger.live
-        // Etykiety są tłumaczone, więc szerokość kolumny musi być wyrównana w kodzie,
-        // a nie spacjami wpisanymi w napis — "Pamięć:" i "Memory:" mają różną długość.
+        // Labels are translated, so the column width has to be aligned in code,
+        // and not with spaces typed into the string — "Memory:" and its translations differ in length.
         let w = 17
         let indent = String(repeating: " ", count: w + 3)
         print(L("cli.footprint.title") + "\n")
@@ -88,11 +88,11 @@ enum CLI {
                   ledger.today.killedProcesses))
         print("\n── " + L("cli.section.week"))
         print("   \(pad(L("cli.label.cputime"), w))" + String(format: "%.2f h", ledger.weekCPUHours))
-        // celowo bez save(): tryb CLI tylko podgląda, a zapis należy do działającej aplikacji
+        // deliberately no save(): CLI mode only observes, and saving belongs to the running app
     }
 
 
-    /// Tryb `--disk`: skan przestrzeni zajętej przez AI, z podziałem na poziomy pewności.
+    /// `--disk` mode: a scan of the space taken by AI, split by confidence level.
     static func disk() {
         let report = DiskScanner.scan { stage in
             FileHandle.standardError.write(
@@ -129,12 +129,12 @@ enum CLI {
 
     static func scan(seconds: Int = 12) {
         let sampler = Sampler()
-        // Księga jest tu tylko po to, żeby dostać listę śledzonych procesów tą samą
-        // klasyfikacją, której używa GUI. Nic nie zapisuje: 4 takty to za mało,
-        // by `record` sięgnęło po `save()`.
+        // The ledger is here only to get the list of tracked processes with the same
+        // classification the GUI uses. It saves nothing: 4 ticks is too few
+        // for `record` to reach `save()`.
         let ledger = FootprintLedger()
         let detectors: [Detector] = [SpinnerDetector(), OrphanDetector(), LeakDetector()]
-        // Detektory potrzebują okna czasowego, nie pojedynczej próbki — zbieramy kilka.
+        // Detectors need a time window, not a single sample — we collect several.
         var windows: [ProcWindow] = []
         let ticks = max(2, seconds / Int(Sampler.interval))
         for i in 0..<ticks {
@@ -148,8 +148,8 @@ enum CLI {
         }
         FileHandle.standardError.write("\n\n".data(using: .utf8)!)
 
-        // W trybie CLI świadomie luzujemy próg czasowy D1/D3: nie zbierzemy 90 s historii
-        // w 12-sekundowym przebiegu. Sygnatura (1 wątek, 0 wybudzeń, 0 I/O) zostaje bez zmian.
+        // In CLI mode we deliberately relax the D1/D3 time threshold: we won't collect 90 s of history
+        // in a 12-second pass. The signature (1 thread, 0 wakeups, 0 I/O) stays unchanged.
         var cfg = DetectorConfig.default
         cfg.spinnerMinSpan = Double(seconds) - Sampler.interval - 1
         cfg.leakMinSpan = cfg.spinnerMinSpan
@@ -164,7 +164,7 @@ enum CLI {
             return
         }
 
-        // Grupowanie po sesji-źródle — tak samo jak w zakładce Procesy.
+        // Grouping by source session — same as in the Processes tab.
         var groups: [String: (SessionSource?, [Finding])] = [:]
         for f in findings { groups[f.source?.id ?? "?", default: (f.source, [])].1.append(f) }
         let ordered = groups.values.sorted { ($0.0 != nil ? 0 : 1, -$0.1.count) < ($1.0 != nil ? 0 : 1, -$1.1.count) }
@@ -188,15 +188,15 @@ enum CLI {
         }
         let mb = Double(findings.reduce(0) { $0 + $1.reclaimBytes }) / 1_048_576
         print(L("cli.total", findings.count, mb))
-        // CPU zmierzone przez rusage na samym sobie; czas zegarowy podany osobno,
-        // bo to inna wielkość i mylenie ich było błędem poprzedniej wersji.
+        // CPU measured via rusage on itself; wall-clock time given separately,
+        // because it is a different quantity and confusing them was a bug in the previous version.
         printTracked(ledger.tracked.filter { p in !findings.contains { $0.pid == p.pid } })
         print(L("cli.selfcost", sampler.selfCPUPercent, sampler.medianScanMillis,
                 sampler.coldStartMillis))
     }
 
-    /// Lista żywych procesów AI — ta sama treść, którą zakładka „Procesy" pokazuje
-    /// pod znaleziskami. Bez niej „Czysto" nie dawało się odróżnić od zepsutego skanera.
+    /// The list of live AI processes — the same content the Processes tab shows
+    /// below the findings. Without it, "All clear" could not be told apart from a broken scanner.
     private static func printTracked(_ tracked: [TrackedProcess]) {
         guard !tracked.isEmpty else { return }
         let total = tracked.reduce(UInt64(0)) { $0 + $1.rssBytes }

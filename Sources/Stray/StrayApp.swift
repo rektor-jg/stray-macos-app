@@ -1,26 +1,26 @@
 import SwiftUI
 
-/// Startuje silnik w momencie uruchomienia procesu.
+/// Starts the engine the moment the process launches.
 ///
-/// Bez tego `engine.start()` wisiało w `.onAppear` zawartości popovera — a przy
-/// `MenuBarExtra(.window)` ta zawartość powstaje dopiero przy pierwszym kliknięciu
-/// w ikonę. Aplikacja stała bezczynnie, dopóki ktoś jej nie otworzył: zero próbek,
-/// zero powiadomień i — najgorsze — żadnej pamięci linii przodków, czyli jedynej
-/// rzeczy, dla której to w ogóle musi być program rezydentny.
+/// Without this, `engine.start()` hung off `.onAppear` of the popover content — and with
+/// `MenuBarExtra(.window)` that content is only created on the first click
+/// on the icon. The app sat idle until someone opened it: zero samples,
+/// zero notifications and — worst of all — no memory of the ancestor chain, the only
+/// thing that makes this need to be a resident program at all.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // `--render-screens <katalog>`: zrzuty zakładek na danych demo, potem koniec.
+        // `--render-screens <directory>`: tab screenshots on demo data, then exit.
         if let dir = ScreenRenderer.outputDirectory {
             ScreenRenderer.run(to: dir)
             return
         }
-        // `--demo`: stały, zmyślony stan do nagrań — bez próbkowania i bez sieci.
+        // `--demo`: a fixed, made-up state for recordings — no sampling and no network.
         if CommandLine.arguments.contains("--demo") {
             Engine.shared.startDemo()
             return
         }
         Engine.shared.start()
-        // Nie robi NIC, dopóki użytkownik świadomie tego nie włączy.
+        // Does NOTHING until the user deliberately turns it on.
         UpdateChecker.shared.startIfEnabled()
     }
 }
@@ -28,12 +28,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct StrayApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    /// Obserwowany jest STAN IKONY, nie silnik. Obserwowanie silnika znaczyło
-    /// przebudowanie sceny przy każdym takcie — patrz `MenuBarState`.
+    /// What is observed is the ICON STATE, not the engine. Observing the engine meant
+    /// rebuilding the scene on every tick — see `MenuBarState`.
     @StateObject private var menuBar = MenuBarState.shared
 
     init() {
-        // Tryb CLI: `Stray --scan` robi jeden przebieg i kończy, bez GUI.
+        // CLI mode: `Stray --scan` does one pass and exits, without a GUI.
         if CommandLine.arguments.contains("--scan") {
             CLI.scan()
             exit(0)
@@ -61,10 +61,10 @@ struct StrayApp: App {
         .menuBarExtraStyle(.window)
     }
 
-    /// Ślad łapy: "stray" to bezpańskie zwierzę, więc nazwa i znak mówią to samo.
-    /// Poprzednia sylwetka pieszego (`figure.walk`) czytała się w pasku jak aplikacja
-    /// fitness — a w pasku menu, wśród samych figur geometrycznych, łapa jest
-    /// natychmiast rozpoznawalna.
+    /// A paw print: "stray" means a stray animal, so the name and the symbol say the same thing.
+    /// The previous walking-figure silhouette (`figure.walk`) read in the bar like a fitness
+    /// app — and in the menu bar, among nothing but geometric shapes, the paw is
+    /// instantly recognizable.
     private var iconName: String {
         menuBar.alert ? "pawprint.fill" : "pawprint"
     }

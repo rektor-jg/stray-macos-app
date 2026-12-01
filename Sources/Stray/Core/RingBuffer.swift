@@ -1,14 +1,14 @@
 import Foundation
 
-/// Bufor pierścieniowy na szereg czasowy jednego procesu.
+/// Ring buffer for one process's time series.
 ///
-/// Nazwa zobowiązuje: pierwsza wersja robiła `removeFirst`, czyli przesuwała całą
-/// tablicę przy każdym dopisaniu. Przy 765 procesach × 120 próbek to ~92 tysiące
-/// przesunięć elementów na każdy takt — w narzędziu, które chwali się własnym
-/// zużyciem CPU. Teraz nadpisujemy w miejscu, w stałym czasie.
+/// The name is a commitment: the first version did `removeFirst`, i.e. shifted the whole
+/// array on every append. With 765 processes × 120 samples that is ~92 thousand
+/// element moves on every tick — in a tool that brags about its own
+/// CPU usage. Now we overwrite in place, in constant time.
 struct RingBuffer<T> {
     private var storage: [T?]
-    private var head = 0        // gdzie trafi następny element
+    private var head = 0        // where the next element goes
     private var filled = 0
 
     init(capacity: Int) { storage = Array(repeating: nil, count: max(1, capacity)) }
@@ -19,7 +19,7 @@ struct RingBuffer<T> {
         if filled < storage.count { filled += 1 }
     }
 
-    /// Zwraca próbki w kolejności chronologicznej.
+    /// Returns the samples in chronological order.
     var values: [T] {
         guard filled > 0 else { return [] }
         let start = filled == storage.count ? head : 0
@@ -28,18 +28,18 @@ struct RingBuffer<T> {
 
     var count: Int { filled }
 
-    /// Ostatnia próbka w stałym czasie.
+    /// The latest sample in constant time.
     ///
-    /// `values.last` wyglądało niewinnie, a kopiowało CAŁY bufor — do 120 elementów
-    /// plus alokacja tablicy — żeby odczytać jeden. Wołane dla każdego z 500 procesów
-    /// w każdym takcie, dwa razy.
+    /// `values.last` looked innocent, but it copied the WHOLE buffer — up to 120 elements
+    /// plus an array allocation — just to read one. Called for each of the 500 processes
+    /// on every tick, twice.
     var last: T? {
         guard filled > 0 else { return nil }
         return storage[(head - 1 + storage.count) % storage.count]
     }
 
-    /// Dwie ostatnie próbki bez kopiowania całej historii — dla filtra wstępnego,
-    /// który przebiega przez każdy proces w każdym takcie.
+    /// The last two samples without copying the whole history — for the pre-filter
+    /// that runs over every process on every tick.
     var lastTwo: (T?, T?) {
         guard filled > 0 else { return (nil, nil) }
         let last = (head - 1 + storage.count) % storage.count

@@ -1,16 +1,16 @@
 import Foundation
 
-/// Sesja agenta jako źródło znalezisk.
+/// An agent session as the source of findings.
 struct SessionSource: Sendable, Hashable, Identifiable {
     let vendor: String        // "claude", "codex", …
-    let sessionID: String?    // stabilny identyfikator, jeśli znany
-    let pid: Int32?           // PID sesji, jeśli znany
-    let alive: Bool           // czy ta sesja nadal działa
-    let tty: String?          // terminal sesji — najczytelniejszy adres dla człowieka
+    let sessionID: String?    // stable identifier, if known
+    let pid: Int32?           // the session's PID, if known
+    let alive: Bool           // whether this session is still running
+    let tty: String?          // the session's terminal — the most readable address for a human
 
     var id: String { sessionID ?? pid.map { "\(vendor)-\($0)" } ?? vendor }
 
-    /// „claude · ttys000 · PID 2061" — tak użytkownik znajdzie tę kartę w terminalu.
+    /// "claude · ttys000 · PID 2061" — this is how the user finds that tab in the terminal.
     var label: String {
         var parts = [vendor]
         if let tty { parts.append(tty) }
@@ -20,9 +20,9 @@ struct SessionSource: Sendable, Hashable, Identifiable {
 }
 
 enum Severity: Int, Comparable, Sendable {
-    case info = 0      // widoczne w liście, nie alarmuje
-    case warning = 1   // żółty badge
-    case critical = 2  // czerwony badge + powiadomienie
+    case info = 0      // visible in the list, does not alarm
+    case warning = 1   // yellow badge
+    case critical = 2  // red badge + notification
 
     static func < (a: Severity, b: Severity) -> Bool { a.rawValue < b.rawValue }
 }
@@ -45,32 +45,33 @@ struct Finding: Sendable, Identifiable {
     let detector: DetectorID
     let severity: Severity
     let pid: Int32
-    let title: String        // np. "next dev :3111"
-    let summary: String      // jedna linia: co jest nie tak
-    let detail: [String]     // wiersze dowodowe
-    let attribution: String? // która sesja to zostawiła
-    let reclaimBytes: UInt64 // ile pamięci wróci po ubiciu
+    let title: String        // e.g. "next dev :3111"
+    let summary: String      // one line: what is wrong
+    let detail: [String]     // evidence rows
+    let attribution: String? // which session left this behind
+    let reclaimBytes: UInt64 // how much memory comes back after the kill
     let command: String
     let startedAt: Date
 
-    /// Ile procesów i ile pamięci naprawdę zniknie — `terminateTree` ubija CAŁE poddrzewo.
+    /// How many processes and how much memory will really disappear — `terminateTree` kills
+    /// the WHOLE subtree.
     ///
-    /// `reclaimBytes` odpowiada na pytanie „ile odzyskam" i dla sieroty w użyciu wynosi zero.
-    /// Ekran potwierdzenia pyta o co innego: co przestanie istnieć. Te dwie liczby rozjeżdżają
-    /// się dokładnie w tym jednym przypadku i właśnie w nim rozjechać się MUSZĄ.
+    /// `reclaimBytes` answers the question "how much will I reclaim" and is zero for an orphan
+    /// in use. The confirmation screen asks something else: what will cease to exist. These
+    /// two numbers diverge in exactly this one case, and in it they MUST diverge.
     let descendants: Int
     let subtreeBytes: UInt64
 
-    /// Czy ubicie przerywa pracę, którą ktoś w tej chwili wykonuje.
-    /// Ustawiane przez detektor, nie wnioskowane z wagi znaleziska — waga może
-    /// zmienić znaczenie przy następnej zmianie reguł, a to pytanie nie.
+    /// Whether killing it interrupts work someone is doing right now.
+    /// Set by the detector, not inferred from the finding's severity — the severity may
+    /// change meaning at the next rule change, and this question does not.
     let interruptsWork: Bool
 
-    /// Sesja agenta, która ten proces zostawiła — klucz do grupowania w UI.
-    /// `nil`, gdy pochodzenia nie znamy. Ubicie sieroty nie sprawia, że sesja
-    /// przestanie produkować kolejne; użytkownik musi widzieć, KTO śmieci.
+    /// The agent session that left this process behind — the key for grouping in the UI.
+    /// `nil` when we do not know the origin. Killing an orphan does not stop the session
+    /// from producing more; the user must see WHO is littering.
     let source: SessionSource?
 
-    /// Klucz do deduplikacji i cooldownu. Musi przeżyć kolejne próbki tego samego problemu.
+    /// Key for deduplication and cooldown. It must survive successive samples of the same problem.
     var id: String { "\(detector.rawValue):\(pid)" }
 }

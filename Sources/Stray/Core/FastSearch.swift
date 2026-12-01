@@ -2,28 +2,28 @@ import Foundation
 
 extension StringProtocol {
 
-    /// Szukanie podnapisu bez mostka do NSString, bez lokalizacji i bez alokacji.
+    /// Substring search without the NSString bridge, without locale handling, and without allocation.
     ///
-    /// `String.contains(_:)` przy zaimportowanym Foundation NIE jest metodą biblioteki
-    /// standardowej — przesłania ją `StringProtocol.contains`, która schodzi do
-    /// `range(of:options:range:locale:)`, czyli do porównania świadomego lokalizacji
-    /// i równoważności kanonicznej. Za wyszukanie stałej ASCII płaci się wtedy
-    /// mostkiem i normalizacją Unicode.
+    /// `String.contains(_:)` with Foundation imported is NOT the standard library method —
+    /// it is shadowed by `StringProtocol.contains`, which drops down to
+    /// `range(of:options:range:locale:)`, i.e. a locale-aware comparison with
+    /// canonical equivalence. Searching for an ASCII constant then costs a bridge and
+    /// Unicode normalization.
     ///
-    /// ZMIERZONE na prawdziwych liniach poleceń, szukanie „/System/Library/":
+    /// MEASURED on real command lines, searching for "/System/Library/":
     ///
     ///     contains          [Foundation]   2162 ns
     ///     range(of:.literal)                801 ns
     ///     containsLiteral                   216 ns   ← 10×
     ///
-    /// Ma to znaczenie, bo `AgentSignatures.isAgent(name:command:)` woła to dla KAŻDEGO
-    /// z ~500 procesów w KAŻDYM takcie — razem z `ProcessRules` i `Titles.short`
-    /// to kilka tysięcy wywołań na takt.
+    /// This matters because `AgentSignatures.isAgent(name:command:)` calls it for EVERY one
+    /// of ~500 processes on EVERY tick — together with `ProcessRules` and `Titles.short`
+    /// that is several thousand calls per tick.
     ///
-    /// Dopasowanie jest bajt w bajt po UTF-8. Dla igieł, których tu szukamy — ścieżek
-    /// i nazw narzędzi, samo ASCII — to jest DOKŁADNIE ta semantyka, której chcemy:
-    /// „é" zapisane jako jeden bajt i jako „e" + akcent mają NIE być tym samym,
-    /// bo to dwie różne ścieżki na dysku.
+    /// Matching is byte for byte on UTF-8. For the needles we search for here — paths
+    /// and tool names, pure ASCII — this is EXACTLY the semantics we want:
+    /// "é" stored as a single code point and as "e" + accent must NOT count as the same,
+    /// because they are two different paths on disk.
     func containsLiteral<S: StringProtocol>(_ needle: S) -> Bool {
         let n = needle.utf8, h = self.utf8
         guard let first = n.first, n.count <= h.count else { return n.isEmpty }
@@ -37,8 +37,8 @@ extension StringProtocol {
                 }
                 if ni == n.endIndex { return true }
             }
-            // Zejście z ostatniej możliwej pozycji startu, nie z końca stogu:
-            // dalej igła i tak by się nie zmieściła.
+            // Stop at the last possible start position, not at the end of the haystack:
+            // the needle would not fit any further anyway.
             if remaining == 0 { return false }
             remaining -= 1
             i = h.index(after: i)
