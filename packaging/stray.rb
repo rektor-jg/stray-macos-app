@@ -7,8 +7,8 @@
 # from App/Info.plist once and the formula pointed at a release that never existed.
 # CFBundleShortVersionString is the source of truth.
 cask "stray" do
-  version "0.0.0"
-  sha256 "PODMIENIANE_PRZEZ_release.sh"
+  version "0.3.0"
+  sha256 "cfdcfe0b22f2fdea87d211a0b2f27ab254185d8f3f335d61a0970038ccdf1f4d"
 
   url "https://github.com/rektor-jg/stray-macos-app/releases/download/v#{version}/Stray-#{version}.dmg"
   name "Stray"

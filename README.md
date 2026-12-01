@@ -9,7 +9,7 @@ Stray is a free menu bar app for macOS. It finds what AI coding agents leave beh
 ![Platform: macOS 14+](https://img.shields.io/badge/platform-macOS%2014%2B-black)
 ![No telemetry](https://img.shields.io/badge/telemetry-none-brightgreen)
 
-**[⬇ Download the latest DMG](https://github.com/rektor-jg/stray-macos-app/releases/latest)**: macOS 14+, free.
+**[⬇ Download Stray.dmg](https://github.com/rektor-jg/stray-macos-app/releases/latest/download/Stray.dmg)**: macOS 14+ on Apple silicon, signed and notarized by Apple, free.
 
 ![Stray demo: the agent's leftover processes in the terminal, then Stray's Processes, Overview and Disk tabs](docs/media/stray-demo.gif)
 
@@ -327,13 +327,7 @@ So only subdirectories untouched for 24 hours are removed, and the button promis
 
 ### Download
 
-Get the DMG from [Releases](https://github.com/rektor-jg/stray-macos-app/releases/latest), open it and drag Stray to Applications.
-
-The current build is not notarized yet (a notarized one is on the way), so macOS blocks the first launch. Try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Or in Terminal:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/Stray.app
-```
+Download [`Stray.dmg`](https://github.com/rektor-jg/stray-macos-app/releases/latest/download/Stray.dmg) (always the latest release), open it and drag Stray to Applications. It is signed with a Developer ID and notarized by Apple, so it opens without warnings. The build is for Apple silicon; on an Intel Mac, build from source.
 
 ### Build from source
 
@@ -400,14 +394,14 @@ English and Polish. There is no language switcher, because macOS picks from the 
 
 ## Status
 
-Working, in daily use on the machine it was written on. The DMG on Releases is ad-hoc signed; a notarized build is on the way.
+Working, in daily use on the machine it was written on. The DMG on Releases is signed with a Developer ID and notarized.
 
 | | |
 |---|---|
 | Detectors | Stuck, Orphan, Leak — implemented |
 | Disk layer | dead artifacts, caches, `node_modules` — implemented |
 | Deletion | per item and in bulk, Trash by default — implemented |
-| Notarized release | in progress; how it is built — see [`docs/DYSTRYBUCJA.md`](docs/DYSTRYBUCJA.md) |
+| Notarized release | signed and notarized DMG on Releases; how it is built — see [`docs/DYSTRYBUCJA.md`](docs/DYSTRYBUCJA.md) |
 | Planned | duplicate dev-server herds, dead ports by traffic rather than connection count, disk-write burn |
 
 ### Non-goals
