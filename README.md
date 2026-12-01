@@ -1,17 +1,30 @@
 # Stray
 
-**A macOS menu-bar app that finds what AI coding agents leave behind: stuck processes, orphaned dev servers, memory leaks, and build artifacts that outlived their projects.**
+**Your AI coding agent finished. Its processes didn't.**
 
-Activity Monitor tells you *something* is eating your CPU. Stray tells you **whose it is, whether it is still doing anything useful, and whether it is safe to kill.**
+Stray is a free menu bar app for macOS. It finds what AI coding agents leave behind on your Mac: scripts stuck at full CPU for hours, dev servers nobody closed, memory that keeps growing, and gigabytes of caches and build folders on disk. For each one it tells you which agent session left it, and lets you clean it up.
 
+[![Download](https://img.shields.io/github/v/release/rektor-jg/stray-macos-app?label=download&color=2ea44f)](https://github.com/rektor-jg/stray-macos-app/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform: macOS 14+](https://img.shields.io/badge/platform-macOS%2014%2B-black)
-![Swift 6 toolchain](https://img.shields.io/badge/Swift-6%20toolchain-orange)
 ![No telemetry](https://img.shields.io/badge/telemetry-none-brightgreen)
 
-<sub>Swift 6 toolchain · SwiftUI · macOS 14+ · no sandbox, no root, no telemetry</sub>
+**[⬇ Download the latest DMG](https://github.com/rektor-jg/stray-macos-app/releases/latest)**: macOS 14+, free.
 
-![Stray in the menu bar: a stuck script, two orphaned dev servers and a leak, grouped by the agent session that left them](docs/media/stray-hero.png)
+![Stray demo: the agent's leftover processes in the terminal, then Stray's Processes, Overview and Disk tabs](docs/media/stray-demo.gif)
+
+### What it catches
+
+| | |
+|---|---|
+| 🔴 **Stuck scripts** | a script the agent started that burns CPU for hours without getting anywhere |
+| 🟠 **Forgotten dev servers** | `next dev`, `vite`, `expo` still running after the agent's session ended, holding RAM and ports |
+| 🟡 **Memory leaks** | processes whose memory only goes up |
+| 💾 **Disk leftovers** | agent files, build caches and `node_modules`, with what is safe to delete |
+
+Activity Monitor tells you *something* is eating your CPU. Stray tells you **whose it is, whether it is still doing anything useful, and whether it is safe to kill.** Nothing is ever killed or deleted without your click.
+
+No telemetry, no account, no root. Stray itself uses about 0.7% of one core ([measured](#performance)).
 
 ---
 
@@ -316,7 +329,7 @@ So only subdirectories untouched for 24 hours are removed, and the button promis
 
 Get the DMG from [Releases](https://github.com/rektor-jg/stray-macos-app/releases/latest), open it and drag Stray to Applications.
 
-The build is not notarized yet (that needs a Developer ID certificate), so macOS blocks the first launch. Try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Or in Terminal:
+The current build is not notarized yet (a notarized one is on the way), so macOS blocks the first launch. Try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Or in Terminal:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Stray.app
@@ -387,14 +400,14 @@ English and Polish. There is no language switcher, because macOS picks from the 
 
 ## Status
 
-Working, in daily use on the machine it was written on. The DMG on Releases is ad-hoc signed, not notarized yet.
+Working, in daily use on the machine it was written on. The DMG on Releases is ad-hoc signed; a notarized build is on the way.
 
 | | |
 |---|---|
 | Detectors | Stuck, Orphan, Leak — implemented |
 | Disk layer | dead artifacts, caches, `node_modules` — implemented |
 | Deletion | per item and in bulk, Trash by default — implemented |
-| Notarized release | ad-hoc DMG on Releases now; notarization needs a Developer ID certificate — see [`docs/DYSTRYBUCJA.md`](docs/DYSTRYBUCJA.md) |
+| Notarized release | in progress; how it is built — see [`docs/DYSTRYBUCJA.md`](docs/DYSTRYBUCJA.md) |
 | Planned | duplicate dev-server herds, dead ports by traffic rather than connection count, disk-write burn |
 
 ### Non-goals

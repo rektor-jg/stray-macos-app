@@ -20,9 +20,12 @@ fail() { printf "\n\033[31m✗ %s\033[0m\n" "$*" >&2; exit 1; }
 # ─────────────────────────────────────────────────────────────
 say "Sprawdzam warunki wstępne"
 
-IDENTITY="$(security find-identity -v -p codesigning \
-    | grep "Developer ID Application" | head -1 \
-    | sed -E 's/.*"(.*)"/\1/')" || true
+IDENTITY_LINE="$(security find-identity -v -p codesigning \
+    | grep "Developer ID Application" | head -1)" || true
+IDENTITY_NAME="$(printf '%s' "$IDENTITY_LINE" | sed -E 's/.*"(.*)"/\1/')"
+# Podpisujemy skrótem SHA-1, nie nazwą: codesign nie dopasowuje nazwy z "ó"
+# (Jakub Góra) i kończy się "no identity found", choć tożsamość jest w pęku kluczy.
+IDENTITY="$(printf '%s' "$IDENTITY_LINE" | awk '{print $2}')"
 
 if [ -z "${IDENTITY:-}" ]; then
     cat >&2 <<'EOF'
@@ -43,7 +46,7 @@ if [ -z "${IDENTITY:-}" ]; then
 EOF
     exit 1
 fi
-echo "  ✓ certyfikat: $IDENTITY"
+echo "  ✓ certyfikat: $IDENTITY_NAME"
 
 if ! xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; then
     cat >&2 <<EOF
@@ -60,7 +63,7 @@ if ! xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; the
 
      xcrun notarytool store-credentials "$PROFILE" \\
         --apple-id "TWOJ@APPLE.ID" \\
-        --team-id "2PT9GHW4W8" \\
+        --team-id "6837JB7FBP" \\
         --password "xxxx-xxxx-xxxx-xxxx"
 
   Potem uruchom ten skrypt ponownie.
@@ -81,9 +84,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Stray "$APP/Contents/MacOS/Stray"
 cp App/Info.plist "$APP/Contents/Info.plist"
 # zasoby lokalizacji wygenerowane przez SwiftPM
-if [ -d ".build/release/Stray_Stray.bundle" ]; then
-    cp -R ".build/release/Stray_Stray.bundle" "$APP/Contents/Resources/"
-fi
+# Bez tego bundla aplikacja z Swift Build pada przy pierwszym napisie, więc brak = stop.
+[ -d ".build/release/Stray_Stray.bundle" ] || fail "brak .build/release/Stray_Stray.bundle — aplikacja nie znajdzie tłumaczeń"
+cp -R ".build/release/Stray_Stray.bundle" "$APP/Contents/Resources/"
 
 # --options runtime = hardened runtime, bez tego Apple odmówi notaryzacji.
 # --timestamp = znacznik czasu z serwera Apple, żeby podpis przeżył wygaśnięcie certyfikatu.
